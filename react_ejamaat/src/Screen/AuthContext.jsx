@@ -1,3 +1,4 @@
+import { loadStartupData, withStartupTimeout } from "../lib/clientStartup";
 import React, {
   createContext,
   useContext,
@@ -114,7 +115,7 @@ export const AuthProvider = ({ children }) => {
   const checkDBConnection = async () => {
     if (!window.ipcRenderer) return { success: true, message: "Browser mode" };
     try {
-      const connectionStatus = await window.ipcRenderer.invoke("dbconnection");
+      const connectionStatus = await withStartupTimeout(() => window.ipcRenderer.invoke("dbconnection"));
       return connectionStatus;
     } catch (error) {
       console.error("Error checking connection:", error);
@@ -122,12 +123,18 @@ export const AuthProvider = ({ children }) => {
     }
   };
   useEffect(() => {
+    let active = true;
+    let retryTimer;
     const fetchConnectionStatus = async () => {
       const connectionResponse = await checkDBConnection();
-      setDbConnected(connectionResponse?.success ?? true);
+      if (!active) return;
+      const connected = connectionResponse?.success ?? false;
+      setDbConnected(connected);
+      if (!connected && navigator.onLine) retryTimer = setTimeout(fetchConnectionStatus, 5000);
     };
     fetchConnectionStatus();
-  }, []);
+    return () => { active = false; clearTimeout(retryTimer); };
+  }, [retry, isOnline]);
 
   useEffect(() => {
     loadAdminDetail();
@@ -168,7 +175,7 @@ export const AuthProvider = ({ children }) => {
         data =
           !isFileExist && fromLocal
             ? await loadStoredData(key)
-            : await window.ipcRenderer.invoke(apiMethod).then((response) => {
+            : await withStartupTimeout(() => window.ipcRenderer.invoke(apiMethod), 60000).then((response) => {
                 if (response?.success) {
                   saveToFile(key, response[Object.keys(response)[2]]);
                   return response[Object.keys(response)[2]];
@@ -227,9 +234,9 @@ export const AuthProvider = ({ children }) => {
       { key: "mohallaDetail", apiMethod: "getmohallas", setter: setAllMohalla },
       { key: "Population", apiMethod: "getallmember", setter: setPopulation },
     ];
-    for (const { key, apiMethod, setter } of keys) {
-      await loadData(key, apiMethod, setter, () => {}, false);
-    }
+    await loadStartupData(keys, ({ key, apiMethod, setter }) =>
+      loadData(key, apiMethod, setter, () => {}, false)
+    );
   };
 
   const checkLocalFiles = async (fileNames) => {
@@ -277,6 +284,7 @@ export const AuthProvider = ({ children }) => {
   };
   useEffect(() => {
     const initializeSync = async () => {
+      try {
       if (isOnline && dbConnected && isLoggedIn) {
         if (addedNew) {
           console.log("New data added, fetching fresh data...");
@@ -329,9 +337,9 @@ export const AuthProvider = ({ children }) => {
 
           // If any required file exists locally, load individually with fallback to server
           if (files.some((file) => file.exists)) {
-            for (const f of requiredFiles) {
-              await loadFile(f.fileName, f.api, f.setter, f.loadingSetter);
-            }
+            await loadStartupData(requiredFiles, f =>
+              loadFile(f.fileName, f.api, f.setter, f.loadingSetter)
+            );
           } else {
             setSyncing(true);
             console.log("Files missing locally, fetching fresh data...");
@@ -340,11 +348,16 @@ export const AuthProvider = ({ children }) => {
           }
         }
       } else {
-        if (!isOnline) {
+        if (isLoggedIn) {
           // Offline or DB disconnected → load all from local storage directly
           console.log("Offline or DB disconnected, loading from local only...");
           await loadAllLocalData();
         }
+      }
+      } catch (error) {
+        console.warn("Startup data load failed:", error.message);
+      } finally {
+        setSyncing(false);
       }
     };
     initializeSync();

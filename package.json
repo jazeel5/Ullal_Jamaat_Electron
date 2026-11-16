@@ -7,7 +7,7 @@
     "dev": "cross-env NODE_ENV=development concurrently \"cd react_ejamaat && npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "build": "cd react_ejamaat && npm run build && cd .. && npx electron-builder --win --x64 --publish never && npm run verify-release",
     "publish": "cd react_ejamaat && npm run build && cd .. && npx electron-builder --win --x64 --publish always",
-    "test": "node --test tests/appUpdater.test.js tests/updateRelease.test.js",
+    "test": "node --test tests/appUpdater.test.js tests/updateRelease.test.js tests/clientStartup.test.js tests/dbReady.test.js",
     "verify-release": "node scripts/verify-update-release.js"
   },
   "repository": {

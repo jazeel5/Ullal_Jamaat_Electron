@@ -31,6 +31,7 @@ const appUpdater = createAppUpdater({
 });
 
 const connectDB = require("./server/db");
+const { waitForDatabase } = require("./server/dbReady");
 
 const {
   fetchAdmin,
@@ -169,10 +170,7 @@ ipcMain.handle("dbconnection", async () => {
   }
   // Use async/await to wait for the connection event
   try {
-    await new Promise((resolve, reject) => {
-      connection.once("connected", resolve);
-      connection.once("error", reject);
-    });
+    await waitForDatabase(connection);
 
     return { success: true, message: "MongoDB is connected" };
   } catch (err) {

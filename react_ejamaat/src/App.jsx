@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { HashRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import { Wifi, WifiOff, X, Loader2 } from "lucide-react";
+import { restoreClientSession } from "./lib/clientStartup";
 import Login from "./Pages/Login";
 import NavBar from "./Screen/Navbar/Navbar";
 import Mohalla from "./Screen/Mohalla/Mohalla";
@@ -19,7 +20,7 @@ import ControlFamily from "./Screen/Family/ControlFamily";
 import Population from "./Screen/Population/Population";
 import Dashboard from "./Screen/Dashboard/Dashboard";
 import UpdateRequestsReview from "./Screen/UpdateRequests/UpdateRequestsReview";
-import AnnouncementComingSoon from "./Screen/Announcement/AnnouncementComingSoon";
+import Announcement from "./Screen/Announcement/Announcement";
 import MarriageAidReview from "./Screen/MarriageAid/MarriageAidReview";
 import { AppUpdatesProvider } from "./components/AppUpdates";
 
@@ -41,24 +42,26 @@ function AppContent() {
   const ipcRenderer = window.ipcRenderer;
 
   useEffect(() => {
+    let active = true;
     const checkLogin = async () => {
-      let userLoggedIn = null;
-      if (ipcRenderer) {
-        userLoggedIn = await ipcRenderer.invoke("get-token");
-      } else {
-        userLoggedIn = localStorage.getItem("Token");
-      }
-      setIsLoggedIn(userLoggedIn);
-      setLoading(false);
-
-      if (!userLoggedIn) {
-        navigate("/"); // Redirect to Login page
-      } else if (location.pathname === "/") {
-        navigate("/mohalla"); // Redirect to Mohalla if at root
+      try {
+        const userLoggedIn = await restoreClientSession(ipcRenderer, localStorage);
+        if (!active) return;
+        setIsLoggedIn(userLoggedIn);
+        if (!userLoggedIn) navigate("/");
+        else if (location.pathname === "/") navigate("/mohalla");
+      } catch (error) {
+        if (!active) return;
+        console.warn("Session restore failed:", error.message);
+        setIsLoggedIn(null);
+        navigate("/");
+      } finally {
+        if (active) setLoading(false);
       }
     };
 
     checkLogin();
+    return () => { active = false; };
   }, []);
 
   // Loading Screen
@@ -89,7 +92,7 @@ function AppContent() {
         <Route path="/singlefamily/:family_id" element={<SingleFamily />} />
         <Route path="/population" element={<Population />} />
         <Route path="/update-requests" element={<UpdateRequestsReview />} />
-        <Route path="/announcements" element={<AnnouncementComingSoon />} />
+        <Route path="/announcements" element={<Announcement />} />
         <Route path="/marriage-aid-requests" element={<MarriageAidReview />} />
         
         {/* 404 Route */}
