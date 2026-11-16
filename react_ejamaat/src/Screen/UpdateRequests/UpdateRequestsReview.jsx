@@ -1276,26 +1276,13 @@ export default function UpdateRequestsReview() {
                         )}
                       </div>
 
-                      <div className="p-3 bg-muted/30 rounded-lg border flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-bold block">📄 Income / BPL Proof</span>
-                          <span className="text-[11px] text-muted-foreground">Attached Document</span>
-                        </div>
-                        {selectedRequest.incomeProofDoc ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-8 text-xs gap-1.5 bg-primary text-white hover:bg-primary/90 border-none"
-                            onClick={() => openImageModal(selectedRequest.incomeProofDoc, "Income Proof Document")}
-                          >
-                            <Eye className="w-3.5 h-3.5" /> Preview
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground italic">No File</span>
-                        )}
-                      </div>
-                    </CardContent>
+                      {[['applicantAadhaarDoc', 'Applicant Aadhaar'], ['groomAadhaarDoc', 'Groom Aadhaar'], ['brideAadhaarDoc', 'Bride Aadhaar']].map(([field, label]) => (
+ <div key={field} className="p-3 bg-muted/30 rounded-lg border flex items-center justify-between">
+  <span className="text-xs font-bold">{label}</span>
+  {selectedRequest[field] ? <Button type="button" variant="outline" size="sm" onClick={() => openImageModal(selectedRequest[field], label)}><Eye className="w-3.5 h-3.5" /> Preview</Button> : <span className="text-xs text-muted-foreground">No file uploaded</span>}
+ </div>
+))}
+</CardContent>
                   </Card>
 
                   {selectedRequest.status === "Rejected" && selectedRequest.rejectionReason && (
