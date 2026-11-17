@@ -1,0 +1,334 @@
+TAP version 13
+# Subtest: delete visibility follows server account permissions
+ok 1 - delete visibility follows server account permissions
+  ---
+  duration_ms: 17.724917
+  type: 'test'
+  ...
+# Subtest: expiry and event dates remain active through their full Jamaat day
+ok 2 - expiry and event dates remain active through their full Jamaat day
+  ---
+  duration_ms: 152.839958
+  type: 'test'
+  ...
+# Subtest: published-date filters include both endpoints in the Jamaat timezone
+ok 3 - published-date filters include both endpoints in the Jamaat timezone
+  ---
+  duration_ms: 0.933542
+  type: 'test'
+  ...
+# Subtest: all composer steps are validated before a final submission
+ok 4 - all composer steps are validated before a final submission
+  ---
+  duration_ms: 0.628833
+  type: 'test'
+  ...
+# Subtest: announcement and review requests use the same stored server session
+ok 5 - announcement and review requests use the same stored server session
+  ---
+  duration_ms: 9.667542
+  type: 'test'
+  ...
+# Subtest: API routing never forwards the session token to an unrelated origin
+ok 6 - API routing never forwards the session token to an unrelated origin
+  ---
+  duration_ms: 0.827042
+  type: 'test'
+  ...
+# Subtest: download failure at 6% stays visible and can be retried before explicit installation
+ok 7 - download failure at 6% stays visible and can be retried before explicit installation
+  ---
+  duration_ms: 4.944833
+  type: 'test'
+  ...
+# Subtest: concurrent menu and toolbar actions do not start duplicate checks or downloads
+ok 8 - concurrent menu and toolbar actions do not start duplicate checks or downloads
+  ---
+  duration_ms: 0.609083
+  type: 'test'
+  ...
+# Subtest: manual checks report no update and network errors support retry
+ok 9 - manual checks report no update and network errors support retry
+  ---
+  duration_ms: 0.350083
+  type: 'test'
+  ...
+# Subtest: development and portable builds explain why installation updates are unavailable
+ok 10 - development and portable builds explain why installation updates are unavailable
+  ---
+  duration_ms: 0.233667
+  type: 'test'
+  ...
+# Subtest: an installer launch error remains visible and permits a second install attempt
+ok 11 - an installer launch error remains visible and permits a second install attempt
+  ---
+  duration_ms: 1.668833
+  type: 'test'
+  ...
+# Subtest: desktop login uses the server-issued token and maps contact to phone
+ok 12 - desktop login uses the server-issued token and maps contact to phone
+  ---
+  duration_ms: 2.844375
+  type: 'test'
+  ...
+# Subtest: a rejected password never becomes a desktop session, including HTTP 200 rejection
+ok 13 - a rejected password never becomes a desktop session, including HTTP 200 rejection
+  ---
+  duration_ms: 0.390167
+  type: 'test'
+  ...
+# Subtest: network failure does not authenticate and preserves a useful error
+ok 14 - network failure does not authenticate and preserves a useful error
+  ---
+  duration_ms: 0.335708
+  type: 'test'
+  ...
+# Subtest: profile validates the same server token and strips authentication secrets
+ok 15 - profile validates the same server token and strips authentication secrets
+  ---
+  duration_ms: 0.320167
+  type: 'test'
+  ...
+# Subtest: expired or legacy tokens require login instead of returning another administrator
+ok 16 - expired or legacy tokens require login instead of returning another administrator
+  ---
+  duration_ms: 0.21525
+  type: 'test'
+  ...
+# Subtest: an absent session does not query the server or substitute an account
+ok 17 - an absent session does not query the server or substitute an account
+  ---
+  duration_ms: 2.219833
+  type: 'test'
+  ...
+# Subtest: HTTP preload creates the actual Electron-compatible household, area, population and chart shapes without changing records
+ok 18 - HTTP preload creates the actual Electron-compatible household, area, population and chart shapes without changing records
+  ---
+  duration_ms: 14.125416
+  type: 'test'
+  ...
+# Subtest: families with unknown areas and missing DOB remain visible and are never counted as a child
+ok 19 - families with unknown areas and missing DOB remain visible and are never counted as a child
+  ---
+  duration_ms: 0.506125
+  type: 'test'
+  ...
+# Subtest: valid empty data clears the lists; malformed or failed preload is an error instead of invented empty counts
+ok 20 - valid empty data clears the lists; malformed or failed preload is an error instead of invented empty counts
+  ---
+  duration_ms: 1.083125
+  type: 'test'
+  ...
+# Subtest: concurrent datasets share one authenticated preload per batch and a later sync reads fresh data
+ok 21 - concurrent datasets share one authenticated preload per batch and a later sync reads fresh data
+  ---
+  duration_ms: 8.238459
+  type: 'test'
+  ...
+# Subtest: changed sessions never share preload promises and failed requests can be retried
+ok 22 - changed sessions never share preload promises and failed requests can be retried
+  ---
+  duration_ms: 1.090584
+  type: 'test'
+  ...
+# Subtest: absent and rejected sessions produce explicit authorization errors
+ok 23 - absent and rejected sessions produce explicit authorization errors
+  ---
+  duration_ms: 0.6785
+  type: 'test'
+  ...
+# Subtest: browser identity comes from the protected profile endpoint and excludes credential fields
+ok 24 - browser identity comes from the protected profile endpoint and excludes credential fields
+  ---
+  duration_ms: 0.310375
+  type: 'test'
+  ...
+# Subtest: household wizard validates the current section without blocking optional legacy details
+ok 25 - household wizard validates the current section without blocking optional legacy details
+  ---
+  duration_ms: 8.687209
+  type: 'test'
+  ...
+# Subtest: member validation returns the exact member page for invalid data
+ok 26 - member validation returns the exact member page for invalid data
+  ---
+  duration_ms: 2.217667
+  type: 'test'
+  ...
+# Subtest: upload preparation cannot mutate the editable household or member document state
+ok 27 - upload preparation cannot mutate the editable household or member document state
+  ---
+  duration_ms: 0.521375
+  type: 'test'
+  ...
+# Subtest: offline saves resolve this household rather than the first unrelated pending record
+ok 28 - offline saves resolve this household rather than the first unrelated pending record
+  ---
+  duration_ms: 1.536
+  type: 'test'
+  ...
+# Subtest: documents are checked before uploads or IPC writes
+ok 29 - documents are checked before uploads or IPC writes
+  ---
+  duration_ms: 0.354292
+  type: 'test'
+  ...
+# Subtest: browser requests use full authenticated API payloads and preserve document mappings without old deletion hints
+ok 30 - browser requests use full authenticated API payloads and preserve document mappings without old deletion hints
+  ---
+  duration_ms: 0.7435
+  type: 'test'
+  ...
+# Subtest: cached summary writes finish before success and failures are not accepted as truthy results
+ok 31 - cached summary writes finish before success and failures are not accepted as truthy results
+  ---
+  duration_ms: 1.398333
+  type: 'test'
+  ...
+# Subtest: valid typed numeric values and zero reach the native database as numbers without mutating the draft
+ok 32 - valid typed numeric values and zero reach the native database as numbers without mutating the draft
+  ---
+  duration_ms: 0.628417
+  type: 'test'
+  ...
+# Subtest: new households and missing optional edit values use independent blank defaults
+ok 33 - new households and missing optional edit values use independent blank defaults
+  ---
+  duration_ms: 0.65525
+  type: 'test'
+  ...
+# Subtest: restores the desktop token without using browser storage
+ok 34 - restores the desktop token without using browser storage
+  ---
+  duration_ms: 6.097958
+  type: 'test'
+  ...
+# Subtest: startup rejects a missing IPC handler instead of hanging
+ok 35 - startup rejects a missing IPC handler instead of hanging
+  ---
+  duration_ms: 0.753416
+  type: 'test'
+  ...
+# Subtest: an unresponsive desktop session times out
+ok 36 - an unresponsive desktop session times out
+  ---
+  duration_ms: 5.213167
+  type: 'test'
+  ...
+# Subtest: independent datasets start together and one failure does not discard successful data
+ok 37 - independent datasets start together and one failure does not discard successful data
+  ---
+  duration_ms: 2.13575
+  type: 'test'
+  ...
+# Subtest: already connected database returns immediately
+ok 38 - already connected database returns immediately
+  ---
+  duration_ms: 1.280042
+  type: 'test'
+  ...
+# Subtest: database connection completion cleans up both listeners
+ok 39 - database connection completion cleans up both listeners
+  ---
+  duration_ms: 0.488042
+  type: 'test'
+  ...
+# Subtest: connection errors clean up the pending connected listener
+ok 40 - connection errors clean up the pending connected listener
+  ---
+  duration_ms: 53.013791
+  type: 'test'
+  ...
+# Subtest: database wait times out and removes pending listeners
+ok 41 - database wait times out and removes pending listeners
+  ---
+  duration_ms: 9.533834
+  type: 'test'
+  ...
+# Subtest: current aid documents match the mobile form and recognise PDF links with query strings
+ok 42 - current aid documents match the mobile form and recognise PDF links with query strings
+  ---
+  duration_ms: 8.793666
+  type: 'test'
+  ...
+# Subtest: review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+ok 43 - review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+  ---
+  duration_ms: 15.809083
+  type: 'test'
+  ...
+# Subtest: approval uses the fixed read-only assistance amount and rejected decisions require a reason
+ok 44 - approval uses the fixed read-only assistance amount and rejected decisions require a reason
+  ---
+  duration_ms: 32.012042
+  type: 'test'
+  ...
+# Subtest: failed list fetches are errors rather than a misleading empty successful inbox
+ok 45 - failed list fetches are errors rather than a misleading empty successful inbox
+  ---
+  duration_ms: 0.86
+  type: 'test'
+  ...
+# Subtest: review submissions preserve server conflict messages and use the shared API route
+ok 46 - review submissions preserve server conflict messages and use the shared API route
+  ---
+  duration_ms: 0.695167
+  type: 'test'
+  ...
+# Subtest: refresh replaces the selected request with its current server record
+ok 47 - refresh replaces the selected request with its current server record
+  ---
+  duration_ms: 0.564041
+  type: 'test'
+  ...
+# Subtest: pagination limits records and never invents a first result for empty filters
+ok 48 - pagination limits records and never invents a first result for empty filters
+  ---
+  duration_ms: 7.327875
+  type: 'test'
+  ...
+# Subtest: a refreshed list clamps stale pages after a request has been processed
+ok 49 - a refreshed list clamps stale pages after a request has been processed
+  ---
+  duration_ms: 0.435791
+  type: 'test'
+  ...
+# Subtest: search finds household, bride, groom and form identifiers without serializing private documents
+ok 50 - search finds household, bride, groom and form identifiers without serializing private documents
+  ---
+  duration_ms: 0.338417
+  type: 'test'
+  ...
+# Subtest: unchanged marriages do not hide ordinary profile requests in the marriage tab
+ok 51 - unchanged marriages do not hide ordinary profile requests in the marriage tab
+  ---
+  duration_ms: 59.949459
+  type: 'test'
+  ...
+# Subtest: actual spouse and demise deltas select their appropriate review lists
+ok 52 - actual spouse and demise deltas select their appropriate review lists
+  ---
+  duration_ms: 0.620834
+  type: 'test'
+  ...
+# Subtest: changed fields ignore metadata and compare structured values accurately
+ok 53 - changed fields ignore metadata and compare structured values accurately
+  ---
+  duration_ms: 1.411792
+  type: 'test'
+  ...
+# Subtest: release validation rejects a portable executable overwriting the setup artifact
+ok 54 - release validation rejects a portable executable overwriting the setup artifact
+  ---
+  duration_ms: 140.907958
+  type: 'test'
+  ...
+1..54
+# tests 54
+# suites 0
+# pass 54
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 539.004708

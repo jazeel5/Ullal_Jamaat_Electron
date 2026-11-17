@@ -1,4 +1,9 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { canDeleteAnnouncement } from "../../lib/announcementAccess";
+import { apiFetch as fetch } from "../../lib/apiClient";
+import RequestPagination from "../UpdateRequests/RequestPagination";
+import { paginateItems } from "../../lib/requestPagination";
+import { announcementIsExpired as isExpired, matchesAnnouncementDates, announcementDraftError, announcementAudienceLabel } from '../../lib/announcementReview';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useGlobalContext } from "../AuthContext";
 import {
   Megaphone,
@@ -54,6 +59,7 @@ const CATEGORIES = [
 
 export default function Announcement() {
   const globalContext = useGlobalContext();
+  const canDelete = canDeleteAnnouncement(globalContext?.admin);
   const contextKariyas = globalContext?.allkariyas;
   const contextMohallas = globalContext?.allmohalla;
 
@@ -64,6 +70,7 @@ export default function Announcement() {
   // Kariya & Mohalla Selection States
   const [kariyas, setKariyas] = useState([]);
   const [mohallas, setMohallas] = useState([]);
+  const [audienceMode, setAudienceMode] = useState('ALL');
   const [targetKariyas, setTargetKariyas] = useState([]);
   const [targetMohallas, setTargetMohallas] = useState([]);
   const [expandedKariyas, setExpandedKariyas] = useState({});
@@ -71,42 +78,21 @@ export default function Announcement() {
   // Search & Filters
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
-  const [activeTab, setActiveTab] = useState("ACTIVE"); // "ACTIVE" | "HISTORY"
-
-  const toDateString = (d) => {
-    if (!d) return null;
-    const dateObj = new Date(d);
-    if (isNaN(dateObj.getTime())) return null;
-    const year = dateObj.getFullYear();
-    const month = String(dateObj.getMonth() + 1).padStart(2, "0");
-    const day = String(dateObj.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
-
-  const isExpired = (item) => {
-    if (!item) return false;
-
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-
-    const expStr = toDateString(item.expireDate);
-    const evtStr = toDateString(item.eventDate);
-
-    // If expireDate is explicitly set:
-    // It is expired once the expiry date has arrived or passed (expStr <= todayStr)
-    if (expStr) {
-      if (expStr <= todayStr) return true;
-      return false;
-    }
-
-    // If no expireDate, but eventDate is specified:
-    // It is expired once the event date has passed (evtStr < todayStr)
-    if (evtStr) {
-      if (evtStr < todayStr) return true;
-    }
-
-    return false;
-  };
+  const [activeTab, setActiveTab] = useState("ACTIVE");
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(6);
+  const [composeStep, setComposeStep] = useState(0);
+  const [formError, setFormError] = useState('');
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const uploadGeneration = useRef(0);
+  const [deleteEntry, setDeleteEntry] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const deleteInFlight = useRef(false);
+  const fetchGeneration = useRef(0);
+  const submitInFlight = useRef(false); // "ACTIVE" | "HISTORY"
 
   // Create / Edit Modal State
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -135,20 +121,20 @@ export default function Announcement() {
   };
 
   // Fetch Kariyas & Mohallas
-  const fetchLocations = async () => {
+  const fetchLocations = useCallback(async () => {
     try {
       let fetchedK = Array.isArray(contextKariyas) && contextKariyas.length > 0 ? contextKariyas : [];
       let fetchedM = Array.isArray(contextMohallas) && contextMohallas.length > 0 ? contextMohallas : [];
 
       if (fetchedK.length === 0) {
-        const resK = await fetch("http://localhost:5002/api/kariya/view").then((r) => r.json()).catch(() => null);
+        const resK = await fetch("/kariya/view").then((r) => r.json()).catch(() => null);
         if (resK && (resK.kariya || resK.data)) fetchedK = resK.kariya || resK.data || [];
       }
       if (fetchedM.length === 0) {
-        const resM = await fetch("http://localhost:5002/api/mohalla/public-list").then((r) => r.json()).catch(() => null);
+        const resM = await fetch("/mohalla/public-list").then((r) => r.json()).catch(() => null);
         if (resM && (resM.mohallas || resM.mohalla)) fetchedM = resM.mohallas || resM.mohalla || [];
         else {
-          const resM2 = await fetch("http://localhost:5002/api/mohalla/view").then((r) => r.json()).catch(() => null);
+          const resM2 = await fetch("/mohalla/view").then((r) => r.json()).catch(() => null);
           if (resM2 && (resM2.mohalla || resM2.data)) fetchedM = resM2.mohalla || resM2.data || [];
         }
       }
@@ -158,11 +144,11 @@ export default function Announcement() {
     } catch (err) {
       console.error("Error fetching locations:", err);
     }
-  };
+  }, [contextKariyas,contextMohallas]);
 
   useEffect(() => {
     fetchLocations();
-  }, [contextKariyas, contextMohallas]);
+  }, [fetchLocations]);
 
   // Master Checkbox Toggle
   const handleMasterToggle = (checked) => {
@@ -209,54 +195,29 @@ export default function Announcement() {
     }));
   };
 
-  // Helper to get auth token
-  const getAuthHeaders = async () => {
-    let token = null;
-    if (window.ipcRenderer) {
-      try {
-        token = await window.ipcRenderer.invoke("get-token");
-      } catch (e) {
-        console.error("Error fetching token:", e);
-      }
-    }
-    if (!token) token = localStorage.getItem("Token");
-
-    const headers = { "Content-Type": "application/json" };
-    if (token) {
-      headers["auth-token"] = token;
-      headers["authorization"] = `Bearer ${token}`;
-    }
-    return headers;
-  };
-
   // Fetch Announcements from Backend
-  const fetchAnnouncements = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchAnnouncements = useCallback(async () => {
+    const revision = ++fetchGeneration.current;
+    setLoading(true); setError(null);
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch("http://localhost:5002/api/announcement/get-all?includeExpired=true", { headers });
-      const data = await res.json();
-      if (data && data.success) {
-        setAnnouncements(data.announcements || []);
-      } else {
-        setError(data.message || "Failed to load announcements");
-      }
-    } catch (err) {
-      console.error("Error fetching announcements:", err);
-      setError("Unable to connect to server. Please ensure backend is active.");
-    } finally {
-      setLoading(false);
-    }
-  };
+      const response = await fetch('/announcement/get-all?includeExpired=true');
+      const result = await response.json();
+      if (!response.ok || !result?.success || !Array.isArray(result.announcements)) throw new Error(result?.message || 'Could not load announcements.');
+      if (revision === fetchGeneration.current) setAnnouncements(result.announcements);
+    } catch (error) { if (revision === fetchGeneration.current) setError(error.message || 'Could not connect to the API. Please retry.'); }
+    finally { if (revision === fetchGeneration.current) setLoading(false); }
+  }, []);
 
   useEffect(() => {
+    const revision = fetchGeneration, uploads = uploadGeneration;
     fetchAnnouncements();
-  }, []);
+    return () => { revision.current++; uploads.current++; };
+  }, [fetchAnnouncements]);
 
   // Open Dialog for Create (DEFAULT ALL SELECTED)
   const handleOpenCreate = () => {
     setIsEditing(false);
+    setAudienceMode('ALL');
     setCurrentId(null);
     setTitle("");
     setCategory("General Notice");
@@ -269,12 +230,14 @@ export default function Announcement() {
     setImagePreviews([]);
     setTargetKariyas(kariyas.map((k) => k._id));
     setTargetMohallas(mohallas.map((m) => m._id));
+    uploadGeneration.current++; setUploadingImages(false); setComposeStep(0); setFormError('');
     setDialogOpen(true);
   };
 
   // Open Dialog for Edit
   const handleOpenEdit = (item) => {
     setIsEditing(true);
+    setAudienceMode(item.targetKariyas?.length || item.targetMohallas?.length ? 'SELECTED' : 'ALL');
     setCurrentId(item._id);
     setTitle(item.title || "");
     setCategory(item.category || "General Notice");
@@ -296,23 +259,32 @@ export default function Announcement() {
 
     setTargetKariyas(itemKariyas);
     setTargetMohallas(itemMohallas);
+    uploadGeneration.current++; setUploadingImages(false); setComposeStep(0); setFormError('');
     setDialogOpen(true);
   };
 
-  // Image Upload Handler (Base64 conversion)
-  const handleImageFileChange = (e) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-
-    files.slice(0, 3).forEach((file) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64Str = reader.result;
-        setImageDocs((prev) => [...prev, base64Str]);
-        setImagePreviews((prev) => [...prev, base64Str]);
-      };
-      reader.readAsDataURL(file);
-    });
+  // Keep each composer session separate from late FileReader callbacks.
+  const handleImageFileChange = async event => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    const available = Math.max(0,3-imageDocs.length);
+    if (!available || uploadingImages) return;
+    const chosen = files.slice(0,available);
+    if (chosen.some(file => !file.type.startsWith('image/') || file.size > 5 * 1024 * 1024)) {
+      setFormError('Choose images smaller than 5 MB each.'); return;
+    }
+    const generation = uploadGeneration.current;
+    setUploadingImages(true); setFormError('');
+    try {
+      const images = await Promise.all(chosen.map(file => new Promise((resolve,reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Could not read the selected image.')); reader.readAsDataURL(file);
+      })));
+      if (generation === uploadGeneration.current) {
+        setImageDocs(previous => [...previous,...images].slice(0,3));
+        setImagePreviews(previous => [...previous,...images].slice(0,3));
+      }
+    } catch (error) { if (generation === uploadGeneration.current) setFormError(error.message); }
+    finally { if (generation === uploadGeneration.current) setUploadingImages(false); }
   };
 
   const removeImage = (index) => {
@@ -323,14 +295,18 @@ export default function Announcement() {
   // Save / Submit Handler
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!title.trim() || !description.trim()) {
-      alert("Title and description are required.");
-      return;
+    if (submitInFlight.current || uploadingImages) return;
+    const validationError = announcementDraftError({title,description,eventDate,expireDate});
+    if (validationError) {
+      setComposeStep(!title.trim() || !description.trim() || title.trim().length > 200 || description.trim().length > 20000 ? 0 : 2);
+      setFormError(validationError); return;
     }
-
-    setSubmitting(true);
+    if (composeStep > 0 && audienceMode === 'SELECTED' && !targetKariyas.length && !targetMohallas.length) {
+      setComposeStep(1); setFormError('Choose at least one location, or choose the entire Jamaat.'); return;
+    }
+    if (composeStep < 2) { setFormError(''); setComposeStep(value => value + 1); return; }
+    submitInFlight.current = true; setSubmitting(true); setFormError('');
     try {
-      const headers = await getAuthHeaders();
       const payload = {
         title,
         category,
@@ -338,60 +314,52 @@ export default function Announcement() {
         eventDate: eventDate || null,
         expireDate: expireDate || null,
         isPinned,
-        targetKariyas,
-        targetMohallas,
+        targetKariyas: audienceMode === 'ALL' ? [] : targetKariyas,
+        targetMohallas: audienceMode === 'ALL' ? [] : targetMohallas,
         createdByName,
         imageDocs,
         imageDoc: imageDocs.length > 0 ? imageDocs[0] : "",
       };
 
       const url = isEditing
-        ? `http://localhost:5002/api/announcement/update/${currentId}`
-        : "http://localhost:5002/api/announcement/create";
+        ? `/announcement/update/${currentId}`
+        : "/announcement/create";
       const method = isEditing ? "PUT" : "POST";
 
       const res = await fetch(url, {
         method,
-        headers,
         body: JSON.stringify(payload),
       });
 
       const data = await res.json();
-      if (data && data.success) {
+      if (res.ok && data && data.success) {
+        uploadGeneration.current++;
         setDialogOpen(false);
         fetchAnnouncements();
       } else {
-        alert(data.message || "Failed to save announcement");
+        setFormError(data.message || 'Could not save the announcement. Please retry.');
       }
     } catch (err) {
       console.error("Error submitting announcement:", err);
-      alert("Server connection failed while saving.");
+      setFormError('Could not connect while saving. Your announcement is kept here. Please retry.');
     } finally {
-      setSubmitting(false);
+      submitInFlight.current = false; setSubmitting(false);
     }
   };
 
-  // Delete Handler
-  const handleDelete = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this announcement?")) return;
-
+  const handleDelete = async () => {
+    if (!canDelete || !deleteEntry || deleteInFlight.current) return;
+    deleteInFlight.current = true; setDeleting(true); setDeleteError('');
     try {
-      const headers = await getAuthHeaders();
-      const res = await fetch(`http://localhost:5002/api/announcement/delete/${id}`, {
-        method: "DELETE",
-        headers,
-      });
-      const data = await res.json();
-      if (data && data.success) {
-        fetchAnnouncements();
-      } else {
-        alert(data.message || "Failed to delete announcement.");
-      }
-    } catch (err) {
-      console.error("Error deleting announcement:", err);
-      alert("Connection failed while deleting.");
-    }
+      const response = await fetch(`/announcement/delete/${deleteEntry._id}`,{method:'DELETE'});
+      const result = await response.json();
+      if (!response.ok || !result?.success) throw new Error(result?.message || 'Could not delete the announcement.');
+      if (viewEntry?._id === deleteEntry._id) setViewEntry(null);
+      setDeleteEntry(null); await fetchAnnouncements();
+    } catch (error) { setDeleteError(error.message || 'Could not connect. Please retry.'); }
+    finally { deleteInFlight.current = false; setDeleting(false); }
   };
+  const confirmDelete = item => { setDeleteError(''); setDeleteEntry(item); };
 
   // Filtered List
   const filteredAnnouncements = useMemo(() => {
@@ -404,6 +372,7 @@ export default function Announcement() {
       if (selectedCategory !== "ALL" && item.category !== selectedCategory) {
         return false;
       }
+      if (!matchesAnnouncementDates(item,dateFrom,dateTo)) return false;
       if (searchTerm.trim() !== "") {
         const term = searchTerm.toLowerCase();
         const matchesTitle = item.title?.toLowerCase().includes(term);
@@ -413,7 +382,10 @@ export default function Announcement() {
       }
       return true;
     });
-  }, [announcements, activeTab, selectedCategory, searchTerm]);
+  }, [announcements, activeTab, selectedCategory, searchTerm, dateFrom, dateTo]);
+  const pagination = paginateItems(filteredAnnouncements,page,pageSize);
+  const changeTab = tab => { setActiveTab(tab); setPage(1); };
+  const closeComposer = open => { if (!submitting) { setDialogOpen(open); if (!open) { uploadGeneration.current++; setUploadingImages(false); } } };
 
   // Priority Color Badge Helper
   const getCategoryBadgeClass = (cat) => {
@@ -432,13 +404,13 @@ export default function Announcement() {
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-[1600px] mx-auto min-h-screen">
+    <div className="app-page space-y-6">
       {/* Header Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
             <Megaphone className="h-7 w-7 text-primary" />
-            Announcements & Community Notices
+            Announcements
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Publish notices, event alerts, emergency news, and funeral updates to mobile users.
@@ -459,28 +431,28 @@ export default function Announcement() {
       </div>
 
       {/* KPI Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-border/60 shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-semibold uppercase text-muted-foreground tracking-wider flex items-center justify-between">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card className="border-border/60 py-4 gap-3 shadow-sm">
+          <CardHeader className="px-4 pb-0">
+            <CardTitle className="text-[10px] sm:text-xs font-semibold uppercase text-muted-foreground tracking-wide gap-2 flex items-center justify-between">
               Total Published
-              <Megaphone className="h-4 w-4 text-primary" />
+              <Megaphone className="h-4 w-4 shrink-0 text-primary" />
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4">
             <div className="text-2xl font-bold">{announcements.length}</div>
             <p className="text-xs text-muted-foreground mt-1">All announcements</p>
           </CardContent>
         </Card>
 
-        <Card className="border-border/60 shadow-sm cursor-pointer hover:border-emerald-500/50 transition-all" onClick={() => setActiveTab("ACTIVE")}>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-semibold uppercase text-muted-foreground tracking-wider flex items-center justify-between">
+        <Card className="border-border/60 py-4 gap-3 shadow-sm cursor-pointer hover:border-emerald-500/50 transition-all" onClick={() => changeTab("ACTIVE")}>
+          <CardHeader className="px-4 pb-0">
+            <CardTitle className="text-[10px] sm:text-xs font-semibold uppercase text-muted-foreground tracking-wide gap-2 flex items-center justify-between">
               Active Notices
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4">
             <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
               {announcements.filter((a) => !isExpired(a)).length}
             </div>
@@ -488,14 +460,14 @@ export default function Announcement() {
           </CardContent>
         </Card>
 
-        <Card className="border-border/60 shadow-sm cursor-pointer hover:border-amber-500/50 transition-all" onClick={() => setActiveTab("HISTORY")}>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-semibold uppercase text-muted-foreground tracking-wider flex items-center justify-between">
+        <Card className="border-border/60 py-4 gap-3 shadow-sm cursor-pointer hover:border-amber-500/50 transition-all" onClick={() => changeTab("HISTORY")}>
+          <CardHeader className="px-4 pb-0">
+            <CardTitle className="text-[10px] sm:text-xs font-semibold uppercase text-muted-foreground tracking-wide gap-2 flex items-center justify-between">
               Expired History
-              <Clock className="h-4 w-4 text-amber-500" />
+              <Clock className="h-4 w-4 shrink-0 text-amber-500" />
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4">
             <div className="text-2xl font-bold text-amber-600 dark:text-amber-400">
               {announcements.filter((a) => isExpired(a)).length}
             </div>
@@ -503,14 +475,14 @@ export default function Announcement() {
           </CardContent>
         </Card>
 
-        <Card className="border-border/60 shadow-sm">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-semibold uppercase text-muted-foreground tracking-wider flex items-center justify-between">
+        <Card className="border-border/60 py-4 gap-3 shadow-sm">
+          <CardHeader className="px-4 pb-0">
+            <CardTitle className="text-[10px] sm:text-xs font-semibold uppercase text-muted-foreground tracking-wide gap-2 flex items-center justify-between">
               Pinned Notices
-              <Pin className="h-4 w-4 text-purple-500" />
+              <Pin className="h-4 w-4 shrink-0 text-purple-500" />
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4">
             <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">
               {announcements.filter((a) => a.isPinned && !isExpired(a)).length}
             </div>
@@ -520,10 +492,10 @@ export default function Announcement() {
       </div>
 
       {/* Active vs Expired History Tab Navigation */}
-      <div className="flex items-center gap-3 border-b pb-3">
+      <div className="flex flex-wrap items-center gap-3 border-b pb-3">
         <button
           type="button"
-          onClick={() => setActiveTab("ACTIVE")}
+          onClick={() => changeTab("ACTIVE")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-bold transition-all border ${
             activeTab === "ACTIVE"
               ? "bg-primary text-primary-foreground border-primary shadow-sm scale-[1.02]"
@@ -539,7 +511,7 @@ export default function Announcement() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("HISTORY")}
+          onClick={() => changeTab("HISTORY")}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-bold transition-all border ${
             activeTab === "HISTORY"
               ? "bg-amber-600 text-white border-amber-600 shadow-sm scale-[1.02]"
@@ -547,7 +519,7 @@ export default function Announcement() {
           }`}
         >
           <Clock className="h-4 w-4 text-amber-400" />
-          Announcement History / Expired
+          Announcement history
           <Badge variant={activeTab === "HISTORY" ? "secondary" : "outline"} className="text-[10px] ml-1">
             {announcements.filter((a) => isExpired(a)).length}
           </Badge>
@@ -563,12 +535,12 @@ export default function Announcement() {
               <Input
                 placeholder="Search announcements by title or description..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
                 className="pl-9 text-sm"
               />
               {searchTerm && (
                 <button
-                  onClick={() => setSearchTerm("")}
+                  onClick={() => { setSearchTerm(""); setPage(1); }}
                   className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-4 w-4" />
@@ -577,7 +549,7 @@ export default function Announcement() {
             </div>
 
             <div>
-              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+              <Select value={selectedCategory} onValueChange={value => { setSelectedCategory(value); setPage(1); }}>
                 <SelectTrigger className="text-sm">
                   <SelectValue placeholder="Category Filter" />
                 </SelectTrigger>
@@ -591,6 +563,11 @@ export default function Announcement() {
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-3 border-t pt-4">
+            <label className="min-w-40 flex-1 space-y-2 text-xs font-medium text-muted-foreground">Published from<Input type="date" aria-label="Published from" value={dateFrom} max={dateTo || undefined} onChange={event => { setDateFrom(event.target.value); setPage(1); }} /></label>
+            <label className="min-w-40 flex-1 space-y-2 text-xs font-medium text-muted-foreground">Published through<Input type="date" aria-label="Published through" value={dateTo} min={dateFrom || undefined} onChange={event => { setDateTo(event.target.value); setPage(1); }} /></label>
+            <Button type="button" variant="outline" onClick={() => { setSearchTerm(''); setSelectedCategory('ALL'); setDateFrom(''); setDateTo(''); setPage(1); }} className="min-w-32 justify-center">Clear filters</Button>
           </div>
         </CardContent>
       </Card>
@@ -623,7 +600,7 @@ export default function Announcement() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredAnnouncements.map((item) => {
+          {pagination.items.map((item) => {
             const itemIsExpired = isExpired(item);
             return (
               <Card
@@ -737,15 +714,15 @@ export default function Announcement() {
                     <Edit3 className="h-4 w-4" />
                   </Button>
 
-                  <Button
+                  {canDelete ? <Button
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
-                    onClick={() => handleDelete(item._id)}
+                    onClick={() => confirmDelete(item)}
                     title="Delete Announcement"
                   >
                     <Trash2 className="h-4 w-4" />
-                  </Button>
+                  </Button> : null}
                 </div>
               </div>
             </Card>
@@ -754,13 +731,16 @@ export default function Announcement() {
         </div>
       )}
 
+      {!loading && !error && <Card><RequestPagination pagination={pagination} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} /></Card>}
+
+      <Dialog open={!!deleteEntry} onOpenChange={open => { if (!open && !deleting) setDeleteEntry(null); }}><DialogContent><DialogHeader><DialogTitle>Delete announcement?</DialogTitle><DialogDescription>This removes the notice from the app. This action cannot be undone.</DialogDescription></DialogHeader><p className="break-words rounded-xl border bg-muted/20 p-4 text-sm font-medium">{deleteEntry?.title}</p>{deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}<div className="flex flex-wrap justify-end gap-3"><Button variant="outline" disabled={deleting} onClick={() => setDeleteEntry(null)}>Cancel</Button><Button variant="destructive" disabled={deleting} onClick={handleDelete}>{deleting ? 'Deleting…' : 'Delete announcement'}</Button></div></DialogContent></Dialog>
+
       {/* Create / Edit Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={closeComposer}>
         <DialogContent
-          style={{ width: "80vw", maxWidth: "850px" }}
-          className="sm:max-w-none max-w-none max-h-[90vh] overflow-y-auto"
+          className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6">
             <DialogTitle className="flex items-center gap-2">
               <Megaphone className="h-5 w-5 text-primary" />
               {isEditing ? "Edit Announcement" : "Publish New Announcement"}
@@ -770,66 +750,40 @@ export default function Announcement() {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSubmit} className="space-y-4 py-2">
+          <div className="shrink-0 border-b px-5 py-4 sm:px-6"><ol className="grid grid-cols-3 gap-3" aria-label="Announcement steps">{['Notice','Audience','Schedule & images'].map((label,index) => <li key={label} aria-current={composeStep === index ? 'step' : undefined} className={`flex items-center gap-2 text-xs ${composeStep === index ? 'font-semibold text-primary' : 'text-muted-foreground'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${composeStep === index ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{index + 1}</span>{label}</li>)}</ol></div>
+          <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+              {formError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{formError}</p>}
+              {composeStep === 0 && <>
             <div className="space-y-1">
               <label className="text-xs font-semibold text-foreground">Title *</label>
               <Input
                 placeholder="e.g., General Body Meeting Notice / Janazah Announcement"
                 value={title}
+                maxLength={200}
                 onChange={(e) => setTitle(e.target.value)}
                 required
                 className="text-sm"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Category *</label>
-                <Select value={category} onValueChange={setCategory}>
-                  <SelectTrigger className="text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CATEGORIES.map((cat) => (
-                      <SelectItem key={cat} value={cat}>
-                        {cat}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Event / Program Date (Optional)</label>
-                <Input
-                  type="date"
-                  value={eventDate}
-                  onChange={(e) => setEventDate(e.target.value)}
-                  className="text-sm"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground text-amber-600 dark:text-amber-400">Announcement Expiry Date (Optional)</label>
-                <Input
-                  type="date"
-                  value={expireDate}
-                  onChange={(e) => setExpireDate(e.target.value)}
-                  className="text-sm border-amber-300 dark:border-amber-700"
-                />
-              </div>
-            </div>
-
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-foreground">Publisher Name</label>
-              <Input
-                value={createdByName}
-                onChange={(e) => setCreatedByName(e.target.value)}
-                placeholder="e.g. Jamaat Admin"
-                className="text-sm"
+              <label className="text-xs font-semibold text-foreground">Announcement Content / Description *</label>
+              <textarea
+                rows={5}
+                placeholder="Write full details, timings, location, and details of notice..."
+                value={description}
+                maxLength={20000}
+                onChange={(e) => setDescription(e.target.value)}
+                required
+                className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               />
             </div>
 
+              </>}
+              {composeStep === 1 && <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Announcement audience">{[['ALL','Entire Jamaat','All households can see this notice.'],['SELECTED','Selected locations','Choose the areas that should receive this notice.']].map(([mode,label,description]) => <button type="button" role="radio" aria-checked={audienceMode === mode} key={mode} onClick={() => { if (mode === 'SELECTED' && audienceMode === 'ALL') { setTargetKariyas([]); setTargetMohallas([]); } setAudienceMode(mode); setFormError(''); }} className={`space-y-2 rounded-xl border p-4 text-left ${audienceMode === mode ? 'border-primary bg-primary/5' : 'bg-card hover:bg-muted/40'}`}><span className="block text-sm font-semibold">{label}</span><span className="block text-xs text-muted-foreground">{description}</span></button>)}</div>
+                {audienceMode === 'SELECTED' && <>
             {/* Kariya & Mohalla Selection Card */}
             <div className="space-y-2 border p-3 rounded-xl bg-muted/20">
               <div className="flex items-center justify-between border-b pb-2">
@@ -838,7 +792,7 @@ export default function Announcement() {
                     <MapPin className="w-4 h-4 text-primary" /> Target Kariyas & Mohallas (Checkbox Selection)
                   </label>
                   <p className="text-[11px] text-muted-foreground">
-                    Select target Kariyas and skip specific Mohallas if needed. By default all are selected.
+                    Select the Kariyas or individual Mohallas that should receive this notice.
                   </p>
                 </div>
 
@@ -926,6 +880,58 @@ export default function Announcement() {
                 )}
               </div>
             </div>
+                </>}
+              </>}
+              {composeStep === 2 && <>
+                <div className="space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-4"><p className="text-xs font-medium text-muted-foreground">Notice summary</p><p className="break-words text-sm font-semibold">{title}</p><p className="text-xs text-muted-foreground">{audienceMode === 'ALL' ? 'Entire Jamaat' : `${targetKariyas.length} kariyas · ${targetMohallas.length} mohallas selected`}</p></div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Category *</label>
+                <Select value={category} onValueChange={setCategory}>
+                  <SelectTrigger className="text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CATEGORIES.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {cat}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Event / Program Date (Optional)</label>
+                <Input
+                  type="date"
+                  value={eventDate}
+                  onChange={(e) => setEventDate(e.target.value)}
+                  className="text-sm"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground text-amber-600 dark:text-amber-400">Announcement Expiry Date (Optional)</label>
+                <Input
+                  type="date"
+                  value={expireDate}
+                  min={eventDate || undefined}
+                  onChange={(e) => setExpireDate(e.target.value)}
+                  className="text-sm border-amber-300 dark:border-amber-700"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-foreground">Publisher Name</label>
+              <Input
+                value={createdByName}
+                onChange={(e) => setCreatedByName(e.target.value)}
+                placeholder="e.g. Jamaat Admin"
+                className="text-sm"
+              />
+            </div>
 
             <div className="flex items-center gap-2 pt-1">
               <input
@@ -940,18 +946,6 @@ export default function Announcement() {
               </label>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-foreground">Announcement Content / Description *</label>
-              <textarea
-                rows={5}
-                placeholder="Write full details, timings, location, and details of notice..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                required
-                className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              />
-            </div>
-
             {/* Image Attachment Upload */}
             <div className="space-y-2 border-t pt-3">
               <label className="text-xs font-semibold text-foreground flex items-center gap-1">
@@ -961,6 +955,7 @@ export default function Announcement() {
                 type="file"
                 accept="image/*"
                 multiple
+                disabled={uploadingImages || imageDocs.length >= 3 || submitting}
                 onChange={handleImageFileChange}
                 className="text-xs"
               />
@@ -983,13 +978,12 @@ export default function Announcement() {
               )}
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t">
-              <Button type="button" variant="outline" size="sm" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={submitting}>
-                {submitting ? "Saving..." : isEditing ? "Update Announcement" : "Publish Announcement"}
-              </Button>
+                <p className="text-xs text-muted-foreground">Up to 3 images · 5 MB each. {uploadingImages ? 'Reading images…' : `${imageDocs.length} attached`}</p>
+              </>}
+            </div>
+            <div className="flex shrink-0 flex-wrap justify-between gap-3 border-t bg-muted/20 px-5 py-4 sm:px-6">
+              <Button type="button" variant="outline" disabled={submitting} onClick={() => closeComposer(false)}>Cancel</Button>
+              <div className="flex gap-2">{composeStep > 0 && <Button type="button" variant="outline" disabled={submitting} onClick={() => { setComposeStep(value => value - 1); setFormError(''); }}>Back</Button>}<Button type="submit" disabled={submitting || uploadingImages}>{submitting ? 'Saving…' : composeStep < 2 ? 'Continue' : isEditing ? 'Update announcement' : 'Publish announcement'}</Button></div>
             </div>
           </form>
         </DialogContent>
@@ -1013,9 +1007,7 @@ export default function Announcement() {
               })
             : "Recent Announcement";
 
-          const targetMohallasCount = Array.isArray(viewEntry.targetMohallas) ? viewEntry.targetMohallas.length : 0;
-          const isAllTarget = targetMohallasCount === 0 || (mohallas.length > 0 && targetMohallasCount === mohallas.length);
-          const targetLocationLabel = isAllTarget ? "Entire Jamaat (All Mohallas)" : `${targetMohallasCount} Mohallas Targeted`;
+          const targetLocationLabel = announcementAudienceLabel(viewEntry);
 
           const entryIsExpired = isExpired(viewEntry);
 

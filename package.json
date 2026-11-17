@@ -7,7 +7,7 @@
     "dev": "cross-env NODE_ENV=development concurrently \"cd react_ejamaat && npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "build": "cd react_ejamaat && npm run build && cd .. && npx electron-builder --win --x64 --publish never && npm run verify-release",
     "publish": "cd react_ejamaat && npm run build && cd .. && npx electron-builder --win --x64 --publish always",
-    "test": "node --test tests/appUpdater.test.js tests/updateRelease.test.js tests/clientStartup.test.js tests/dbReady.test.js",
+    "test": "node --test tests/*.test.js",
     "verify-release": "node scripts/verify-update-release.js"
   },
   "repository": {
@@ -16,7 +16,7 @@
   },
   "build": {
     "appId": "com.dataqueuesystems.ejamaat",
-    "productName": "E-Jamaat",
+    "productName": "Ullal Updates",
     "files": [
       "electron.js",
       "preload.js",
@@ -51,8 +51,8 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "E-Jamaat",
-      "artifactName": "E-Jamaat-Setup-${version}.${ext}"
+      "shortcutName": "Ullal Updates",
+      "artifactName": "Ullal-Updates-Setup-${version}.${ext}"
     },
     "mac": {
       "icon": "public/logo.icns",
@@ -75,7 +75,7 @@
       }
     ],
     "portable": {
-      "artifactName": "E-Jamaat-Portable-${version}.${ext}"
+      "artifactName": "Ullal-Updates-Portable-${version}.${ext}"
     }
   },
   "keywords": [],

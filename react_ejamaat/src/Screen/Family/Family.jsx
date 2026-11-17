@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useDeferredValue } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, Eye, Plus, Edit2, Users, Home } from "lucide-react";
 import { useGlobalContext } from "../AuthContext";
@@ -22,6 +22,7 @@ export default function Family() {
   const { allfamily } = useGlobalContext();
 
   const [searchTerm, setSearchTerm] = useState("");
+  const deferredSearch = useDeferredValue(searchTerm);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [sortConfig, setSortConfig] = useState({
@@ -36,6 +37,7 @@ export default function Family() {
 
   // Filter families
   const filteredFamilies = useMemo(() => {
+    const searchLower = deferredSearch.trim().toLowerCase();
     return (
       allfamily?.filter((item) => {
         const {
@@ -47,18 +49,17 @@ export default function Family() {
           fatherOrHusbandName,
         } = item?.familyData || {};
 
-        const searchLower = searchTerm.toLowerCase();
         return (
           houseOwnerName?.toLowerCase().includes(searchLower) ||
           fatherOrHusbandName?.toLowerCase().includes(searchLower) ||
-          mobileNumber?.includes(searchTerm) ||
+          String(mobileNumber ?? "").includes(searchLower) ||
           houseAddress?.toLowerCase().includes(searchLower) ||
-          form_no?.toLowerCase().includes(searchLower) ||
+          String(form_no ?? "").toLowerCase().includes(searchLower) ||
           doorNumber?.toString().toLowerCase().includes(searchLower)
         );
       }) || []
     );
-  }, [allfamily, searchTerm]);
+  }, [allfamily, deferredSearch]);
 
   // Sort families
   const sortedFamilies = useMemo(() => {
@@ -111,7 +112,7 @@ export default function Family() {
   };
 
   // Get stats
-  const getStats = () => {
+  const stats = useMemo(() => {
     return {
       totalFamilies: allfamily?.length || 0,
       totalMembers:
@@ -120,9 +121,7 @@ export default function Family() {
           0
         ) || 0,
     };
-  };
-
-  const stats = getStats();
+  }, [allfamily]);
 
   // Reset to page 1 when filters change
   React.useEffect(() => {
@@ -144,7 +143,7 @@ export default function Family() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)]">
+    <div className="directory-page">
       {/* Header Section */}
       <div className="border-b bg-background px-4 py-6 flex-shrink-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
@@ -159,7 +158,7 @@ export default function Family() {
           </div>
 
           {/* Stats Cards - Right Side */}
-          <div className="flex flex-wrap gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-4">
             <StatsCard
               icon={Home}
               title="Total Families"

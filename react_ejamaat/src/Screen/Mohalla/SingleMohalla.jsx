@@ -135,14 +135,14 @@ export default function SingleMohalla() {
 
   if (!singleMohalla) {
     return (
-      <div className="flex items-center justify-center h-[calc(100vh-64px)]">
+      <div className="flex min-h-64 items-center justify-center">
         <p className="text-muted-foreground">Loading...</p>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)]">
+    <div className="directory-page">
       {/* Header Section */}
       <div className="border-b bg-background px-4 py-6 flex-shrink-0">
         {/* Breadcrumb */}
@@ -178,7 +178,7 @@ export default function SingleMohalla() {
         </div>
 
         {/* Stats Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
           <Card className="overflow-hidden border-border/40 bg-card">
             <CardContent className="p-0">
               <div className="flex items-center">

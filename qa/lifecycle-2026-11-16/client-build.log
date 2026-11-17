@@ -1,0 +1,40 @@
+
+> ejamaat@0.0.0 build
+> vite build
+
+vite v7.1.12 building for production...
+transforming...
+✓ 2619 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                  0.46 kB │ gzip:   0.29 kB
+dist/assets/index-DUKEzS0N.css                 106.73 kB │ gzip:  17.34 kB
+dist/assets/check-BKGfDFlI.js                    0.30 kB │ gzip:   0.25 kB
+dist/assets/plus-CZW7Oz30.js                     0.33 kB │ gzip:   0.26 kB
+dist/assets/arrow-left-thfWlpcG.js               0.34 kB │ gzip:   0.27 kB
+dist/assets/activity-BZ1yjJe7.js                 0.41 kB │ gzip:   0.31 kB
+dist/assets/funnel-CfeJQ67S.js                   0.43 kB │ gzip:   0.32 kB
+dist/assets/calendar-DsHEEVYu.js                 0.43 kB │ gzip:   0.31 kB
+dist/assets/heart-cwgZlwex.js                    0.43 kB │ gzip:   0.32 kB
+dist/assets/image-aWG6cWj2.js                    0.44 kB │ gzip:   0.33 kB
+dist/assets/pen-line-DB7b7T0D.js                 0.45 kB │ gzip:   0.33 kB
+dist/assets/chevron-up-Cu7f9BYJ.js               0.55 kB │ gzip:   0.29 kB
+dist/assets/chevron-right-BbcD42nG.js            0.56 kB │ gzip:   0.29 kB
+dist/assets/badge-BlifmliM.js                    1.45 kB │ gzip:   0.74 kB
+dist/assets/skeleton-BZbkcHys.js                 1.73 kB │ gzip:   0.72 kB
+dist/assets/RequestPagination-CTZHR9Xa.js        2.28 kB │ gzip:   1.04 kB
+dist/assets/data-table-pagination-CzPtwO4h.js    3.79 kB │ gzip:   1.43 kB
+dist/assets/Mohalla-BURuewJj.js                  4.81 kB │ gzip:   1.86 kB
+dist/assets/Family-DEpd_mV5.js                   6.26 kB │ gzip:   2.26 kB
+dist/assets/SingleMohalla-jmT6skzp.js            6.55 kB │ gzip:   2.09 kB
+dist/assets/MarriageAidReview-CfEoFR_4.js        8.33 kB │ gzip:   2.99 kB
+dist/assets/DocumentPreviewDialog-BKwqAw4Q.js   13.98 kB │ gzip:   5.14 kB
+dist/assets/SingleFamily-YDIsCI46.js            21.44 kB │ gzip:   4.87 kB
+dist/assets/select-BwSVk1te.js                  21.80 kB │ gzip:   7.61 kB
+dist/assets/Population-CxvPbhg2.js              22.39 kB │ gzip:   5.59 kB
+dist/assets/Announcement-BWGJe-tz.js            35.23 kB │ gzip:   9.75 kB
+dist/assets/UpdateRequestsReview-4zpVEag4.js    42.90 kB │ gzip:  10.62 kB
+dist/assets/ControlFamily-JbEPjoNn.js           46.84 kB │ gzip:  11.61 kB
+dist/assets/Dashboard-CzLuS-hc.js              391.38 kB │ gzip: 112.51 kB
+dist/assets/index-u-MpTTpW.js                  426.82 kB │ gzip: 133.51 kB
+✓ built in 5.03s

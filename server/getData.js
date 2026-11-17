@@ -1,46 +1,8 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
-const jwt = require("jsonwebtoken");
-const JWT_SECRETE = "Con-Jamaat";
-
-const loginAdmin = async (data) => {
-  // Ensure the database connection is established before querying
-  if (mongoose.connection.readyState === 1) {
-    try {
-      const db = mongoose.connection.db; // Access the database directly
-      const collection = db.collection("members"); // Specify the collection
-      // Fetch the admin data based on the normalized contact number
-      let contact = Number(data?.contact);
-      const admin = await collection.findOne({ phone: contact });
-      // If admin not found, return false and a message
-      if (!admin) {
-        console.log("Admin not found");
-        return { success: false, message: "Incorrect contact or password" };
-      }
-      // Use bcrypt to compare the provided password with the stored hashed password
-      const isPasswordValid = await bcrypt.compare(
-        data?.password,
-        admin.password
-      );
-      const authToken = jwt.sign(
-        { id: admin._id, role: admin.role || "super_admin" },
-        JWT_SECRETE
-      );
-      // If password is valid, return true, otherwise false with a message
-      if (isPasswordValid) {
-        return { success: true, message: "Login successful", token: authToken };
-      } else {
-        return { success: false, message: "Incorrect contact or password" };
-      }
-    } catch (err) {
-      console.error("Error fetching data:", err);
-      return { success: false, message: "An error occurred while logging in" }; // Return false and an error message
-    }
-  } else {
-    console.error("MongoDB connection is not ready yet.");
-    return { success: false, message: "Database connection is not ready" }; // Return false if the connection is not ready
-  }
-};
+const { createAuthApi } = require('./authApi');
+const desktopAuth = createAuthApi();
+const loginAdmin = data => desktopAuth.login(data);
 
 const updateAdmin = async (id, data) => {
   if (mongoose.connection.readyState !== 1) {
@@ -119,64 +81,7 @@ const updateAdmin = async (id, data) => {
   }
 };
 
-const fetchAdmin = async (token) => {
-  // Wait until the database connection is ready
-  // const waitForConnection = async () => {
-  //   while (mongoose.connection.readyState !== 1) {
-  //     console.log("Waiting for MongoDB connection...");
-  //     await new Promise((resolve) => setTimeout(resolve, 1000)); // Wait for 2 seconds before retrying
-  //   }
-  // };
-  // // Ensure that the database connection is ready before proceeding
-  // await waitForConnection();
-
-  try {
-    // Decode the JWT token to get the admin's ID
-    let adminId = null;
-    try {
-      const decoded = jwt.verify(token, JWT_SECRETE);
-      if (decoded && decoded.id) {
-        adminId = decoded.id;
-      }
-    } catch (tokenErr) {
-      console.warn("JWT verification warning in fetchAdmin:", tokenErr.message);
-    }
-
-    const db = mongoose.connection.db; // Access the database directly
-    const collection = db.collection("members"); // Specify the collection
-
-    let admin = null;
-    if (adminId && mongoose.Types.ObjectId.isValid(adminId.toString())) {
-      admin = await collection.findOne({
-        _id: new mongoose.Types.ObjectId(adminId.toString()),
-      });
-    }
-
-    // Fallback if not found by decoded ID
-    if (!admin) {
-      admin =
-        (await collection.findOne({ role: "super_admin" })) ||
-        (await collection.findOne({}));
-    }
-
-    if (!admin) {
-      return { success: false, message: "Admin not found" }; // Return message if admin not found
-    }
-
-    return {
-      success: true,
-      admin: {
-        ...admin,
-        _id: admin._id ? admin._id.toString() : admin._id, // Convert ObjectId to string
-      },
-    }; // Return the fetched admin data
-  } catch (err) {
-    console.error("Error fetching data:", err);
-    return { success: false, message: "Invalid token or error occurred" }; // Return error message for invalid token or other issues
-  }
-};
-
-
+const fetchAdmin = token => desktopAuth.profile(token);
 
 const fetchKariyas = async () => {
   try {

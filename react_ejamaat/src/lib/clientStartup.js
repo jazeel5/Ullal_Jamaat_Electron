@@ -13,3 +13,10 @@ export function restoreClientSession(ipcRenderer, storage, timeoutMs) {
 export function loadStartupData(entries, load) {
   return Promise.allSettled(entries.map(entry => Promise.resolve().then(() => load(entry))));
 }
+
+export async function refreshRequiredData(entries, load) {
+  const results = await loadStartupData(entries, load);
+  const failures = results.filter(result => result.status === 'rejected');
+  if (failures.length) throw new globalThis.AggregateError(failures.map(result => result.reason), 'Some records could not be refreshed. Please retry.');
+  return results.map(result => result.value);
+}

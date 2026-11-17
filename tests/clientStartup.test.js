@@ -24,3 +24,15 @@ test('independent datasets start together and one failure does not discard succe
  assert.deepEqual(result.map(item=>item.status),['fulfilled','rejected','fulfilled']);
  assert.equal(result[2].value,'population');
 });
+test('post-save refresh reports partial failure while still loading successful datasets',async()=>{
+ const {refreshRequiredData}=await startup(); const loaded=[];
+ await assert.rejects(refreshRequiredData(['families','members'],async key=>{
+  if(key==='members') throw new Error('Read timed out');
+  loaded.push(key); return [{_id:'saved-family'}];
+ }),error=>error instanceof AggregateError && error.errors[0].message==='Read timed out');
+ assert.deepEqual(loaded,['families']);
+});
+test('a fully successful post-save refresh resolves every required dataset',async()=>{
+ const {refreshRequiredData}=await startup();
+ assert.deepEqual(await refreshRequiredData(['families','members'],async key=>[key]),[['families'],['members']]);
+});

@@ -1,4 +1,12 @@
-import React, { useState, useEffect } from "react";
+import MarriageAidDetails, { MarriageAidApprovalSummary } from '../MarriageAid/MarriageAidDetails';
+import DocumentPreviewDialog from '../../components/DocumentPreviewDialog';
+import { fetchMarriageAidRequests, submitAidDecision } from '../../lib/marriageAidReview';
+import RequestPagination from './RequestPagination';
+import { paginateItems } from '../../lib/requestPagination';
+import { canReviewRequest, changedRequestFields, filterReviewIndex, indexReviewRequests, indexUpdateRequests, previousRequestMember, profileDecisionLabel, profileReviewDraft, profileReviewFields, requestsForReviewTab } from '../../lib/requestReview';
+import { fetchProfileRequests, loadReviewInbox, readReviewResponse, refreshReviewConflict, submitDemiseDecision, submitProfileDecision } from '../../lib/requestLifecycle';
+import { apiFetch as fetch } from "../../lib/apiClient";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useGlobalContext } from "../AuthContext";
 import {
   Check,
@@ -22,14 +30,13 @@ import {
   Coins,
   Heart,
   Calendar,
-  CreditCard,
-  MessageSquare
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 
 const fieldLabels = {
   form_no: "Form Number",
@@ -92,6 +99,23 @@ export default function UpdateRequestsReview() {
   const [updateRequests, setUpdateRequests] = useState([]);
   const [marriageAidRequests, setMarriageAidRequests] = useState([]);
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const canReview = canReviewRequest(selectedRequest);
+  const selectedChangedFields = useMemo(() => new Set(changedRequestFields(selectedRequest)), [selectedRequest]);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [demiseReview, setDemiseReview] = useState(null);
+  const [demiseRejectionReason, setDemiseRejectionReason] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [demisePage, setDemisePage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [reviewSection, setReviewSection] = useState('household');
+  const [fieldPage, setFieldPage] = useState(1);
+  const [memberPage, setMemberPage] = useState(1);
+  const [memberFieldPage, setMemberFieldPage] = useState(1);
+  const [showUnchanged, setShowUnchanged] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   
@@ -110,183 +134,101 @@ export default function UpdateRequestsReview() {
 
   // Marriage Aid Approval / Rejection Modal States
   const [aidApproveDialogOpen, setAidApproveDialogOpen] = useState(false);
-  const [approvedAmountInput, setApprovedAmountInput] = useState("");
+  const [aidDecisionError, setAidDecisionError] = useState("");
+  const aidDecisionInFlight = useRef(false);
+  const fetchRevision = useRef(0);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const [loadError, setLoadError] = useState("");
+  const [historyWarning, setHistoryWarning] = useState('');
   const [aidRejectDialogOpen, setAidRejectDialogOpen] = useState(false);
   const [rejectionReasonInput, setRejectionReasonInput] = useState("");
 
   // Demise Reports Separate Table State
   const [demiseReports, setDemiseReports] = useState([]);
 
-  useEffect(() => {
-    fetchAllSubmissions();
+  const fetchAllSubmissions = useCallback(async () => {
+    const revision = ++fetchRevision.current;
+    setLoading(true); setLoadError('');
+    let historyNotice = '';
+    const loadList = async (route, key) => {
+      const response = await fetch(route);
+      const data = await readReviewResponse(response, 'Could not load requests. Please retry.');
+      if (!Array.isArray(data[key])) throw new Error('The server returned an incomplete request list. Please retry.');
+      return data[key];
+    };
+    try {
+      const { lists, errors } = await loadReviewInbox({
+        Updates: () => fetchProfileRequests(fetch, warning => { historyNotice = warning; }),
+        Assistance: fetchMarriageAidRequests,
+        Demise: () => loadList('/demise-report/all', 'reports'),
+      });
+      if (fetchRevision.current !== revision) return;
+      if (lists.Updates) setUpdateRequests(lists.Updates);
+      if (lists.Assistance) setMarriageAidRequests(lists.Assistance);
+      if (lists.Demise) {
+        setDemiseReports(lists.Demise);
+        setDemiseReview(previous => previous ? lists.Demise.find(item => item._id === previous._id) || null : null);
+      }
+      const activeList = activeTabRef.current === 'MARRIAGE_AID' ? lists.Assistance : lists.Updates;
+      if (activeList) setSelectedRequest(previous => previous ? requestsForReviewTab(activeTabRef.current,lists.Updates,lists.Assistance).find(item => item._id === previous._id) || null : null);
+      setHistoryWarning(historyNotice);
+      setLoadError(errors.join(' '));
+    } catch (error) {
+      if (fetchRevision.current === revision) setLoadError(error.message);
+    } finally {
+      if (fetchRevision.current === revision) setLoading(false);
+    }
   }, []);
 
-  const fetchAllSubmissions = async () => {
-    setLoading(true);
-    try {
-      // 1. Fetch Profile Update Requests
-      const res1 = await fetch("http://localhost:5002/api/user/pending-update-requests");
-      const data1 = await res1.json();
-      const fetchedUpdates = data1 && data1.success ? data1.requests || [] : [];
-      setUpdateRequests(fetchedUpdates);
-
-      // 2. Fetch Marriage Financial Aid Requests
-      const res2 = await fetch("http://localhost:5002/api/marriage-aid/all-requests");
-      const data2 = await res2.json();
-      const fetchedAid = data2 && data2.success ? data2.requests || [] : [];
-      setMarriageAidRequests(fetchedAid);
-
-      // 3. Fetch Demise Reports (Separate Collection / Table)
-      try {
-        const res3 = await fetch("http://localhost:5002/api/demise-report/all");
-        const data3 = await res3.json();
-        const fetchedDemise = data3 && data3.success ? data3.reports || [] : [];
-        setDemiseReports(fetchedDemise);
-      } catch (err3) {
-        console.error("Failed to fetch demise reports:", err3);
-      }
-
-      // Set initial selected request based on current activeTab
-      selectInitialRequestForTab(activeTab, fetchedUpdates, fetchedAid);
-    } catch (err) {
-      console.error("Failed to fetch pending requests:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    const revision = fetchRevision;
+    fetchAllSubmissions();
+    return () => { revision.current++; };
+  }, [fetchAllSubmissions]);
 
   const handleProcessDemiseReport = async (reportId, action) => {
+    if (aidDecisionInFlight.current) return;
+    aidDecisionInFlight.current = true; setProcessing(true); setReviewError('');
     try {
-      const res = await fetch(`http://localhost:5002/api/demise-report/process/${reportId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      const data = await res.json();
-      if (data && data.success) {
-        alert(`Demise report ${action.toLowerCase()}d successfully.`);
-        fetchAllSubmissions();
-        if (SyncData) SyncData();
-      } else {
-        alert(data.message || "Failed to process demise report.");
-      }
-    } catch (err) {
-      console.error("Error processing demise report:", err);
-      alert("Failed to connect to server.");
+      await submitDemiseDecision(reportId, action, demiseRejectionReason, fetch);
+      setDemiseReview(null);
+      setSuccessMessage(action === 'APPROVE' ? 'Demise report approved.' : 'Demise report rejected.');
+      await fetchAllSubmissions();
+      try {
+        if (loadFreshData) await loadFreshData();
+        else if (SyncData) await SyncData(true);
+      } catch { setLoadError('The report was processed, but household data could not refresh. Use Sync to try again.'); }
+    } catch (error) {
+      if (await refreshReviewConflict(error, fetchAllSubmissions)) {
+        setDemiseReview(null); setLoadError(error.message);
+      } else setReviewError(error.message || 'Could not connect. Please retry.');
     }
+    finally { aidDecisionInFlight.current = false; setProcessing(false); }
   };
 
-  // Categorize update requests into the 3 update-based tabs based on DELTA changes
-  const isMarriageRegReq = (req) => {
-    const newM = req?.newData?.members || [];
-    const oldM = req?.oldData?.members || [];
+  const updateIndex = useMemo(() => indexUpdateRequests(updateRequests), [updateRequests]);
+  const aidIndex = useMemo(() => indexReviewRequests(marriageAidRequests), [marriageAidRequests]);
+  const demiseIndex = useMemo(() => indexReviewRequests(demiseReports), [demiseReports]);
 
-    return newM.some((nm, idx) => {
-      const om = oldM[idx]; // undefined if member is newly added (e.g. adding a child/new person)
-
-      const newSpouse = Array.isArray(nm.spouseDetails) ? nm.spouseDetails : [];
-      const oldSpouse = Array.isArray(om?.spouseDetails) ? om.spouseDetails : [];
-
-      // 1. Check if spouse details were added or expanded
-      const spouseAdded = newSpouse.length > oldSpouse.length ||
-        (newSpouse.length > 0 && oldSpouse.length === 0) ||
-        newSpouse.some((s) => s.marriageCertificateDocUrl || s.idDocUrl || s.marriageDate);
-
-      // 2. Check if an EXISTING member's marital status CHANGED to Married (e.g. from Unmarried -> Married)
-      // Note: om MUST exist so adding a new family member/child does NOT trigger statusChangedToMarried
-      const statusChangedToMarried = Boolean(om) && om.maritalStatus && om.maritalStatus !== "Married" && nm.maritalStatus === "Married";
-
-      // 3. Check direct marriage document fields attached
-      const directMarriageDoc = Boolean(nm.marriageCertificateDoc && (!om || nm.marriageCertificateDoc !== om.marriageCertificateDoc));
-
-      return spouseAdded || statusChangedToMarried || directMarriageDoc;
-    });
+  const handleTabChange = newTab => {
+    if (processing) return;
+    activeTabRef.current = newTab;
+    setActiveTab(newTab); setPage(1); setDemisePage(1); setSearch(''); setStatusFilter('ALL');
+    setDetailOpen(false); setSelectedRequest(null); setAidDecisionError(''); setReviewError('');
   };
 
-  const isDeathCertReq = (req) => {
-    // If request is a Marriage Registration, prioritize Marriage Registration
-    if (isMarriageRegReq(req)) return false;
-    if (req?.requestType === "DEATH_NOTIFICATION") return true;
-
-    const newM = req?.newData?.members || [];
-    const oldM = req?.oldData?.members || [];
-
-    return newM.some((nm, idx) => {
-      const om = oldM[idx];
-      const statusChangedToDeceased = Boolean(om) && om.status !== "Deceased" && nm.status === "Deceased";
-      const isDeceased = nm.status === "Deceased";
-      const newDeathDoc = Boolean(nm.deathCertificateDoc) && (!om || nm.deathCertificateDoc !== om.deathCertificateDoc);
-      const newDateOfDeath = Boolean(nm.dateOfDeath) && (!om || nm.dateOfDeath !== om.dateOfDeath);
-
-      return statusChangedToDeceased || isDeceased || newDeathDoc || newDateOfDeath;
-    });
-  };
-
-  const marriageCertList = updateRequests.filter((r) => isMarriageRegReq(r));
-  const deathCertList = updateRequests.filter((r) => isDeathCertReq(r));
-  const profileUpdatesList = updateRequests.filter((r) => !isMarriageRegReq(r) && !isDeathCertReq(r));
-  const marriageAidList = marriageAidRequests;
-
-  const getListForTab = (tab, updatesList = updateRequests, aidList = marriageAidRequests) => {
-    const mCertList = updatesList.filter((r) => isMarriageRegReq(r));
-    const dCertList = updatesList.filter((r) => isDeathCertReq(r));
-    const pUpdatesList = updatesList.filter((r) => !isMarriageRegReq(r) && !isDeathCertReq(r));
-
-    switch (tab) {
-      case "MARRIAGE_REGISTRATION":
-        return mCertList;
-      case "MARRIAGE_AID":
-        return aidList;
-      case "DEATH_CERTIFICATE":
-        return dCertList;
-      case "PROFILE_UPDATES":
-      default:
-        return pUpdatesList;
-    }
-  };
-
-  const selectInitialRequestForTab = (tab, updatesList = updateRequests, aidList = marriageAidRequests) => {
-    const currentList = getListForTab(tab, updatesList, aidList);
-    if (currentList && currentList.length > 0) {
-      selectRequest(currentList[0]);
-    } else {
-      setSelectedRequest(null);
-    }
-  };
-
-  const handleTabChange = (newTab) => {
-    setActiveTab(newTab);
-    selectInitialRequestForTab(newTab);
-  };
-
-  const selectRequest = (req) => {
-    setSelectedRequest(req);
-    const initialDecisions = {};
-    const initialEdits = {};
-
-    if (req && req.newData) {
-      Object.keys(req.newData).forEach((field) => {
-        const oldVal = req.oldData ? req.oldData[field] : null;
-        const newVal = req.newData[field];
-        const isChanged = JSON.stringify(oldVal) !== JSON.stringify(newVal);
-        if (isChanged) {
-          initialDecisions[field] = true;
-        }
-        initialEdits[field] = JSON.parse(JSON.stringify(newVal));
-      });
-    }
-    setApprovedFields(initialDecisions);
-    setEditedData(initialEdits);
-
-    const expanded = {};
-    const membersList = req?.newData?.members || req?.oldData?.members || [];
-    membersList.forEach((_, idx) => {
-      expanded[idx] = true;
-    });
-    setExpandedMembers(expanded);
+  const selectRequest = request => {
+    if (processing) return;
+    setSelectedRequest(request); setDetailOpen(true); setReviewError('');
+    const draft = profileReviewDraft(request);
+    setApprovedFields(draft.approvedFields); setEditedData(draft.editedData); setExpandedMembers({});
+    setReviewSection(changedRequestFields(request).some(field => field !== 'members') ? 'household' : 'members');
+    setFieldPage(1); setMemberPage(1); setMemberFieldPage(1); setShowUnchanged(false);
   };
 
   const toggleFieldApproval = (field, isApproved) => {
+    if (!canReview) return;
     setApprovedFields((prev) => ({
       ...prev,
       [field]: isApproved,
@@ -294,6 +236,7 @@ export default function UpdateRequestsReview() {
   };
 
   const handleEditChange = (field, value) => {
+    if (!canReview) return;
     setEditedData((prev) => ({
       ...prev,
       [field]: value,
@@ -301,6 +244,7 @@ export default function UpdateRequestsReview() {
   };
 
   const handleMemberPropChange = (memberIndex, propName, value) => {
+    if (!canReview) return;
     setEditedData((prev) => {
       const currentMembers = Array.isArray(prev.members)
         ? [...prev.members]
@@ -332,108 +276,42 @@ export default function UpdateRequestsReview() {
   };
 
   const handleSaveDecisions = async () => {
-    if (!selectedRequest) return;
-
-    setProcessing(true);
+    if (!canReview || aidDecisionInFlight.current) return;
+    aidDecisionInFlight.current = true; setProcessing(true); setReviewError('');
     try {
-      const res = await fetch(
-        `http://localhost:5002/api/user/process-update-request/${selectedRequest._id}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ approvedFields, editedData }),
-        }
-      );
-
-      const data = await res.json();
-      if (data && data.success) {
-        alert("Update request processed successfully! Approved changes saved to database.");
-        fetchAllSubmissions();
-        if (loadFreshData) {
-          try { await loadFreshData(); } catch (e) {}
-        } else if (SyncData) {
-          try { await SyncData(true); } catch (e) {}
-        }
-      } else {
-        alert(data.message || "Failed to process request");
-      }
-    } catch (err) {
-      console.error("Failed to process update request:", err);
-      alert("Network error processing update request.");
-    } finally {
-      setProcessing(false);
+      await submitProfileDecision(selectedRequest, approvedFields, editedData, fetch);
+      setDetailOpen(false); setSuccessMessage('Request processed. Approved changes have been saved.');
+      await fetchAllSubmissions();
+      try {
+        if (loadFreshData) await loadFreshData();
+        else if (SyncData) await SyncData(true);
+      } catch { setLoadError('The request was saved, but household data could not refresh. Use Sync to try again.'); }
+    } catch (error) {
+      if (await refreshReviewConflict(error, fetchAllSubmissions)) {
+        setDetailOpen(false); setLoadError(error.message);
+      } else setReviewError(error.message || 'Could not connect. Please retry.');
     }
+    finally { aidDecisionInFlight.current = false; setProcessing(false); }
   };
 
-  // Marriage Aid Handlers
-  const handleApproveAidSubmit = async () => {
-    if (!selectedRequest) return;
-    const amount = Number(approvedAmountInput);
-    if (isNaN(amount) || amount < 0) {
-      alert("Please enter a valid approved amount.");
-      return;
-    }
-
-    setProcessing(true);
+  // Both review screens use the same payload and server-error handling.
+  const processAidDecision = async status => {
+    if (aidDecisionInFlight.current || !selectedRequest) return;
+    aidDecisionInFlight.current = true; setProcessing(true); setAidDecisionError('');
     try {
-      const res = await fetch(
-        `http://localhost:5002/api/marriage-aid/process/${selectedRequest._id}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "Approved", approvedAmount: amount }),
-        }
-      );
-
-      const data = await res.json();
-      if (data && data.success) {
-        alert(`Marriage financial aid request approved for ₹${amount.toLocaleString("en-IN")}!`);
-        setAidApproveDialogOpen(false);
-        fetchAllSubmissions();
-      } else {
-        alert(data.message || "Failed to approve request.");
-      }
-    } catch (err) {
-      console.error("Error approving aid request:", err);
-      alert("Network error processing approval.");
+      await submitAidDecision(selectedRequest, status, rejectionReasonInput);
+      setAidApproveDialogOpen(false); setAidRejectDialogOpen(false); setDetailOpen(false); setSuccessMessage('Marriage assistance request processed.');
+      await fetchAllSubmissions();
+    } catch (error) {
+      if (await refreshReviewConflict(error, fetchAllSubmissions)) {
+        setAidApproveDialogOpen(false); setAidRejectDialogOpen(false); setDetailOpen(false); setLoadError(error.message);
+      } else setAidDecisionError(error.message);
     } finally {
-      setProcessing(false);
+      aidDecisionInFlight.current = false; setProcessing(false);
     }
   };
-
-  const handleRejectAidSubmit = async () => {
-    if (!selectedRequest) return;
-    if (!rejectionReasonInput.trim()) {
-      alert("Please enter a rejection reason.");
-      return;
-    }
-
-    setProcessing(true);
-    try {
-      const res = await fetch(
-        `http://localhost:5002/api/marriage-aid/process/${selectedRequest._id}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "Rejected", rejectionReason: rejectionReasonInput.trim() }),
-        }
-      );
-
-      const data = await res.json();
-      if (data && data.success) {
-        alert("Marriage financial aid request rejected.");
-        setAidRejectDialogOpen(false);
-        fetchAllSubmissions();
-      } else {
-        alert(data.message || "Failed to reject request.");
-      }
-    } catch (err) {
-      console.error("Error rejecting aid request:", err);
-      alert("Network error processing rejection.");
-    } finally {
-      setProcessing(false);
-    }
-  };
+  const handleApproveAidSubmit = () => processAidDecision('Approved');
+  const handleRejectAidSubmit = () => processAidDecision('Rejected');
 
   // Document Viewer Modal Helper
   const openImageModal = (imageUrl, title = "Document Preview") => {
@@ -444,6 +322,7 @@ export default function UpdateRequestsReview() {
 
   // Render individual field value with image preview
   const renderFieldValue = (field, val, isEditable = false, onChange = null) => {
+    isEditable = isEditable && canReview;
     if (val === null || val === undefined || val === "") {
       return <span className="text-muted-foreground italic text-xs">N/A / Blank</span>;
     }
@@ -514,7 +393,7 @@ export default function UpdateRequestsReview() {
             value={val}
             onChange={(e) => onChange(e.target.value)}
           />
-          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
+          <span className="text-[10px] text-primary flex items-center gap-1 font-medium">
             <Edit3 className="w-3 h-3" /> Editable by Admin
           </span>
         </div>
@@ -552,10 +431,15 @@ export default function UpdateRequestsReview() {
           </span>
         </div>
 
-        {Array.from({ length: maxMembers }).map((_, mIdx) => {
-          const oldM = oldMembers[mIdx] || {};
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+          <p className="text-sm text-muted-foreground">Member {Math.min(memberPage,maxMembers)} of {maxMembers}</p>
+          <div className="flex gap-2"><Button type="button" size="sm" variant="outline" disabled={memberPage <= 1} onClick={() => { setMemberPage(value => value - 1); setMemberFieldPage(1); }}>Previous member</Button><Button type="button" size="sm" variant="outline" disabled={memberPage >= maxMembers} onClick={() => { setMemberPage(value => value + 1); setMemberFieldPage(1); }}>Next member</Button></div>
+        </div>
+        {paginateItems(Array.from({length:maxMembers}, (_, index) => index), memberPage, 1).items.map((mIdx) => {
+          const oldM = previousRequestMember(oldMembers, newMembers[mIdx], mIdx) || {};
           const newM = newMembers[mIdx] || {};
           const isExpanded = expandedMembers[mIdx] !== false;
+          const propertyPages = paginateItems(memberPropKeys.filter(key => (showUnchanged || JSON.stringify(oldM[key]) !== JSON.stringify(newM[key])) && !(key === 'spouseDetails' && Array.isArray(newM.spouseDetails) && newM.spouseDetails.length > 0)),memberFieldPage,6);
 
           const memberName = newM.fullName || oldM.fullName || `Member #${mIdx + 1}`;
           const relation = newM.relationToOwner || oldM.relationToOwner || "Member";
@@ -600,12 +484,12 @@ export default function UpdateRequestsReview() {
                 <CardContent className="p-4 space-y-3 bg-card">
                   {/* Marriage Registration & Spouse Verification Card */}
                   {Array.isArray(newM.spouseDetails) && newM.spouseDetails.length > 0 && (
-                    <div className="p-4 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-500/10 space-y-3 mb-4">
+                    <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3 mb-4">
                       <div className="flex items-center justify-between border-b border-teal-200 dark:border-teal-800 pb-2">
-                        <h6 className="font-bold text-sm text-teal-700 dark:text-teal-300 flex items-center gap-2">
+                        <h6 className="font-bold text-sm text-primary flex items-center gap-2">
                           💍 Marriage Registration & Spouse Details ({newM.spouseDetails.length})
                         </h6>
-                        <Badge className="bg-teal-600 text-white text-[10px] font-bold">
+                        <Badge className="bg-primary text-primary-foreground text-[10px] font-bold">
                           Marital Status: Married
                         </Badge>
                       </div>
@@ -623,7 +507,7 @@ export default function UpdateRequestsReview() {
                             </div>
                             <div>
                               <span className="text-muted-foreground block text-[10px] uppercase font-bold">Marriage Date</span>
-                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">{spouse.marriageDate || "N/A"}</span>
+                              <span className="font-semibold text-primary">{spouse.marriageDate || "N/A"}</span>
                             </div>
                             <div>
                               <span className="text-muted-foreground block text-[10px] uppercase font-bold">Spouse DOB</span>
@@ -665,7 +549,7 @@ export default function UpdateRequestsReview() {
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  className="h-7 text-xs gap-1.5 bg-teal-600 text-white hover:bg-teal-700 border-none"
+                                  className="h-7 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-teal-700 border-none"
                                   onClick={() => openImageModal(spouse.marriageCertificateDocUrl, `Marriage Verification Document - ${spouse.fullName}`)}
                                 >
                                   <Eye className="w-3.5 h-3.5" /> Preview Document
@@ -741,13 +625,13 @@ export default function UpdateRequestsReview() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-12 gap-3 text-xs font-bold uppercase text-muted-foreground pb-2 border-b">
+                  <div className="hidden grid-cols-12 gap-3 text-xs font-medium uppercase text-muted-foreground pb-2 border-b md:grid">
                     <div className="col-span-4">Member Field Name</div>
                     <div className="col-span-4 text-amber-700 dark:text-amber-400">Current (Old) Value</div>
-                    <div className="col-span-4 text-emerald-700 dark:text-emerald-400">Requested / Admin Edited Value</div>
+                    <div className="col-span-4 text-primary">Requested / Admin Edited Value</div>
                   </div>
 
-                  {memberPropKeys.map((propKey) => {
+                  {propertyPages.items.map((propKey) => {
                     const propLabel = memberPropLabels[propKey];
                     const oldPropVal = oldM[propKey];
                     const newPropVal = newM[propKey];
@@ -762,11 +646,11 @@ export default function UpdateRequestsReview() {
                     return (
                       <div
                         key={propKey}
-                        className={`grid grid-cols-12 gap-3 items-center p-2 rounded-md transition-colors ${
+                        className={`grid grid-cols-1 gap-3 items-center p-3 rounded-lg transition-colors md:grid-cols-12 ${
                           isPropChanged ? "bg-amber-500/10 border border-amber-300/40 dark:border-amber-800/40" : "bg-muted/20"
                         }`}
                       >
-                        <div className="col-span-4 font-semibold text-xs flex items-center gap-1.5">
+                        <div className="md:col-span-4 font-semibold text-xs flex items-center gap-1.5">
                           <FileText className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
                           <span>{propLabel}</span>
                           {isPropChanged && (
@@ -776,7 +660,7 @@ export default function UpdateRequestsReview() {
                           )}
                         </div>
 
-                        <div className="col-span-4 text-xs bg-muted/40 p-2 rounded border border-border/50">
+                        <div className="md:col-span-4 text-xs bg-muted/40 p-2 rounded border border-border/50">
                           {(isAadhaarDoc || isDeathDoc) && oldPropVal ? (
                             <div className="flex items-center gap-2">
                               <img
@@ -800,7 +684,7 @@ export default function UpdateRequestsReview() {
                           )}
                         </div>
 
-                        <div className="col-span-4 text-xs bg-emerald-50 dark:bg-emerald-950/20 p-2 rounded border border-emerald-200 dark:border-emerald-800">
+                        <div className="md:col-span-4 text-xs bg-primary/5 p-2 rounded border border-primary/20">
                           {(isAadhaarDoc || isDeathDoc) ? (
                             <div className="space-y-1.5">
                               {newPropVal ? (
@@ -824,26 +708,28 @@ export default function UpdateRequestsReview() {
                               ) : (
                                 <span className="text-muted-foreground italic text-xs">No Document</span>
                               )}
-                              <Input
+                              {canReview && <Input
                                 type="text"
                                 className="h-7 text-[11px] font-mono mt-1"
                                 placeholder="Edit Image Path/URL..."
                                 value={newPropVal || ""}
                                 onChange={(e) => handleMemberPropChange(mIdx, propKey, e.target.value)}
-                              />
+                              />}
                             </div>
-                          ) : (
-                            <Input
-                              type="text"
-                              className="h-8 text-xs font-semibold border-emerald-300 dark:border-emerald-700 bg-background"
-                              value={newPropVal !== undefined ? newPropVal : ""}
-                              onChange={(e) => handleMemberPropChange(mIdx, propKey, e.target.value)}
+                          ) : !canReview ? renderFieldValue(propKey, newPropVal) : (
+                            propKey === 'gender' ? <select aria-label={`${memberName} gender`} value={newPropVal || ''} onChange={event => handleMemberPropChange(mIdx,propKey,event.target.value)} className="h-9 w-full rounded-lg border bg-background px-2 text-sm"><option value="">Choose gender</option><option value="Male">Male</option><option value="Female">Female</option></select> : <Input
+                              type={propKey === 'dateOfBirth' || propKey === 'dateOfDeath' ? 'date' : propKey === 'annualIncome' ? 'number' : 'text'}
+                              aria-label={`${memberName} ${propLabel}`}
+                              className="h-9 border-primary/20 bg-background text-sm"
+                              value={newPropVal !== undefined ? newPropVal : ''}
+                              onChange={(event) => handleMemberPropChange(mIdx,propKey,event.target.value)}
                             />
                           )}
                         </div>
                       </div>
                     );
                   })}
+                  {propertyPages.totalPages > 1 && <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3"><p className="text-xs text-muted-foreground">Details {propertyPages.startItem}–{propertyPages.endItem} of {propertyPages.totalItems}</p><div className="flex gap-2"><Button type="button" size="sm" variant="outline" disabled={propertyPages.page === 1} onClick={() => setMemberFieldPage(propertyPages.page - 1)}>Previous details</Button><Button type="button" size="sm" variant="outline" disabled={propertyPages.page === propertyPages.totalPages} onClick={() => setMemberFieldPage(propertyPages.page + 1)}>Next details</Button></div></div>}
                 </CardContent>
               )}
             </Card>
@@ -853,444 +739,38 @@ export default function UpdateRequestsReview() {
     );
   };
 
-  const currentTabList = getListForTab(activeTab);
+  const currentTabList = activeTab === 'MARRIAGE_AID' ? aidIndex : updateIndex[activeTab];
+  const filteredRequests = useMemo(() => filterReviewIndex(currentTabList,search,statusFilter), [currentTabList,search,statusFilter]);
+  const filteredDemise = useMemo(() => filterReviewIndex(demiseIndex,search,statusFilter), [demiseIndex,search,statusFilter]);
+  const pagination = paginateItems(filteredRequests,page,pageSize);
+  const demisePagination = paginateItems(filteredDemise,demisePage,pageSize);
+  const tabs = [
+    ['PROFILE_UPDATES','Profile updates',updateIndex.PROFILE_UPDATES.length,Edit3],
+    ['MARRIAGE_REGISTRATION','Marriage registrations',updateIndex.MARRIAGE_REGISTRATION.length,Heart],
+    ['MARRIAGE_AID','Marriage aid',aidIndex.length,Coins],
+    ['DEATH_CERTIFICATE','Demise reports',demiseIndex.length + updateIndex.DEATH_CERTIFICATE.length,User],
+  ];
+  const dateLabel = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}) : 'Not recorded';
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {/* Page Title Header */}
-      <div className="flex items-center justify-between border-b pb-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <Layers className="h-6 w-6 text-primary" />
-            Notifications & Verification Center
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Review and approve profile updates, marriage certificates, marriage financial aid, and death certificates.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={fetchAllSubmissions} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
-          Refresh All
-        </Button>
-      </div>
-
-      {/* 4 PROFESSIONAL NOTIFICATION TABS */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-muted/40 p-2 rounded-xl border">
-        <button
-          onClick={() => handleTabChange("PROFILE_UPDATES")}
-          className={`flex items-center justify-between p-3 rounded-lg border font-bold text-xs transition-all ${
-            activeTab === "PROFILE_UPDATES"
-              ? "bg-background text-primary border-primary shadow-sm scale-[1.02]"
-              : "bg-card/50 text-muted-foreground border-transparent hover:bg-card"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <Edit3 className="w-4 h-4 text-blue-500" />
-            Profile Updates
-          </span>
-          <Badge variant={activeTab === "PROFILE_UPDATES" ? "default" : "secondary"} className="text-[10px]">
-            {profileUpdatesList.length}
-          </Badge>
-        </button>
-
-        <button
-          onClick={() => handleTabChange("MARRIAGE_REGISTRATION")}
-          className={`flex items-center justify-between p-3 rounded-lg border font-bold text-xs transition-all ${
-            activeTab === "MARRIAGE_REGISTRATION"
-              ? "bg-background text-teal-600 dark:text-teal-400 border-teal-500 shadow-sm scale-[1.02]"
-              : "bg-card/50 text-muted-foreground border-transparent hover:bg-card"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <Heart className="w-4 h-4 text-teal-500" />
-            Marriage Registration
-          </span>
-          <Badge variant={activeTab === "MARRIAGE_REGISTRATION" ? "default" : "secondary"} className="text-[10px]">
-            {marriageCertList.length}
-          </Badge>
-        </button>
-
-        <button
-          onClick={() => handleTabChange("MARRIAGE_AID")}
-          className={`flex items-center justify-between p-3 rounded-lg border font-bold text-xs transition-all ${
-            activeTab === "MARRIAGE_AID"
-              ? "bg-background text-amber-600 dark:text-amber-400 border-amber-500 shadow-sm scale-[1.02]"
-              : "bg-card/50 text-muted-foreground border-transparent hover:bg-card"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <Coins className="w-4 h-4 text-amber-500" />
-            Marriage Financial Aid
-          </span>
-          <Badge variant={activeTab === "MARRIAGE_AID" ? "default" : "secondary"} className="text-[10px]">
-            {marriageAidList.filter((r) => r.status === "Pending").length}
-          </Badge>
-        </button>
-
-        <button
-          onClick={() => handleTabChange("DEATH_CERTIFICATE")}
-          className={`flex items-center justify-between p-3 rounded-lg border font-bold text-xs transition-all ${
-            activeTab === "DEATH_CERTIFICATE"
-              ? "bg-background text-red-600 dark:text-red-400 border-red-500 shadow-sm scale-[1.02]"
-              : "bg-card/50 text-muted-foreground border-transparent hover:bg-card"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <User className="w-4 h-4 text-red-500" />
-            Demise Reports & Certificates
-          </span>
-          <Badge variant={activeTab === "DEATH_CERTIFICATE" ? "default" : "secondary"} className="text-[10px]">
-            {demiseReports.length + deathCertList.length}
-          </Badge>
-        </button>
-      </div>
-
-      {/* DEMISE REPORTS SEPARATE TABLE */}
-      {activeTab === "DEATH_CERTIFICATE" && (
-        <Card className="border shadow-sm mb-6">
-          <CardHeader className="bg-red-500/5 border-b pb-3">
-            <div className="flex justify-between items-center">
-              <div>
-                <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                  <User className="w-5 h-5 text-red-500" />
-                  Demise Reports Table (Separate Collection / Record)
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Demise records reported directly by family members to inform Jamaat Admin.
-                </CardDescription>
-              </div>
-              <Badge variant="outline" className="text-xs">
-                Total Reports: {demiseReports.length}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            {demiseReports.length === 0 ? (
-              <div className="p-6 text-center text-muted-foreground text-sm italic">
-                No demise reports recorded in separate table yet.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-muted/50 text-muted-foreground uppercase text-[10px] font-bold border-b">
-                    <tr>
-                      <th className="p-3">Reported Date</th>
-                      <th className="p-3">House & Owner Name</th>
-                      <th className="p-3">Door #</th>
-                      <th className="p-3">Deceased Member</th>
-                      <th className="p-3">Relation</th>
-                      <th className="p-3">Date of Death</th>
-                      <th className="p-3">Notes / Cause</th>
-                      <th className="p-3">Document</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {demiseReports.map((report) => (
-                      <tr key={report._id} className="hover:bg-muted/20">
-                        <td className="p-3 font-medium whitespace-nowrap">
-                          {new Date(report.createdAt).toLocaleDateString()}
-                        </td>
-                        <td className="p-3 font-bold text-foreground">
-                          {report.houseOwnerName}
-                          <div className="text-[10px] text-muted-foreground font-normal">Form #{report.form_no}</div>
-                        </td>
-                        <td className="p-3 font-mono">{report.doorNumber}</td>
-                        <td className="p-3 font-bold text-red-600 dark:text-red-400">{report.deceasedName}</td>
-                        <td className="p-3">{report.relationToOwner}</td>
-                        <td className="p-3 font-semibold text-foreground">{report.dateOfDeath}</td>
-                        <td className="p-3 max-w-xs truncate text-muted-foreground">{report.causeOrNotes || 'N/A'}</td>
-                        <td className="p-3">
-                          {report.deathCertificateDoc ? (
-                            <Button size="sm" variant="outline" className="h-6 text-[11px] gap-1" onClick={() => openImageModal(report.deathCertificateDoc, `Death Certificate - ${report.deceasedName}`)}>
-                              <Eye className="w-3 h-3" /> View Doc
-                            </Button>
-                          ) : (
-                            <span className="text-muted-foreground italic text-[11px]">Optional / None</span>
-                          )}
-                        </td>
-                        <td className="p-3">
-                          <Badge className={report.status === 'Approved' ? 'bg-emerald-600' : report.status === 'Rejected' ? 'bg-red-600' : 'bg-amber-500'}>
-                            {report.status}
-                          </Badge>
-                        </td>
-                        <td className="p-3 text-right">
-                          {report.status === 'Pending' ? (
-                            <div className="flex items-center justify-end gap-1.5">
-                              <Button size="sm" className="h-6 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] px-2.5" onClick={() => handleProcessDemiseReport(report._id, 'APPROVE')}>
-                                Approve
-                              </Button>
-                              <Button size="sm" variant="destructive" className="h-6 text-[11px] px-2.5" onClick={() => handleProcessDemiseReport(report._id, 'REJECT')}>
-                                Reject
-                              </Button>
-                            </div>
-                          ) : (
-                            <span className="text-[10px] text-muted-foreground font-medium">Processed</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <RefreshCw className="h-8 w-8 text-primary animate-spin" />
-          <span className="ml-3 text-muted-foreground font-medium">Loading submissions...</span>
-        </div>
-      ) : currentTabList.length === 0 ? (
-        <Card className="text-center py-16 border-dashed">
-          <CardContent className="space-y-3">
-            <CheckCircle className="h-12 w-12 text-emerald-500 mx-auto" />
-            <h3 className="text-lg font-semibold">No Pending Requests in this Category</h3>
-            <p className="text-sm text-muted-foreground max-w-md mx-auto">
-              There are currently no submissions for this tab. Switch tabs above to review other notifications.
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          {/* Left Panel: Requests List for Active Tab */}
-          <div className="space-y-3 lg:col-span-1 border-r pr-4">
-            <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-              Submissions ({currentTabList.length})
-            </h3>
-            {currentTabList.map((req) => {
-              const isSelected = selectedRequest?._id === req._id;
-              const mohallaName = typeof req.mohalla_id === "object" ? req.mohalla_id?.mohallaName : "Mohalla";
-
-              if (activeTab === "MARRIAGE_AID") {
-                return (
-                  <div
-                    key={req._id}
-                    onClick={() => selectRequest(req)}
-                    className={`p-4 rounded-xl border transition-all cursor-pointer ${
-                      isSelected
-                        ? "bg-amber-500/10 border-amber-500 shadow-sm"
-                        : "bg-card hover:bg-accent border-border"
-                    }`}
-                  >
-                    <div className="flex justify-between items-start">
-                      <h4 className="font-bold text-sm text-foreground truncate">
-                        {req.memberName} & {req.spouseName}
-                      </h4>
-                      <Badge className={req.status === "Approved" ? "bg-emerald-600" : req.status === "Rejected" ? "bg-red-600" : "bg-amber-500"}>
-                        {req.status}
-                      </Badge>
-                    </div>
-                    <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-1">
-                      Requested: ₹{req.requestedAmount?.toLocaleString("en-IN")}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground mt-1 flex items-center gap-1">
-                      <MapPin className="w-3 h-3" />
-                      Door #{req.doorNumber} • {mohallaName}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground mt-1 flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {new Date(req.createdAt).toLocaleDateString()}
-                    </p>
-                  </div>
-                );
-              }
-
-              return (
-                <div
-                  key={req._id}
-                  onClick={() => selectRequest(req)}
-                  className={`p-4 rounded-xl border transition-all cursor-pointer ${
-                    isSelected
-                      ? "bg-primary/10 border-primary shadow-sm"
-                      : "bg-card hover:bg-accent border-border"
-                  }`}
-                >
-                  <div className="flex justify-between items-start">
-                    <h4 className="font-bold text-sm text-foreground truncate">
-                      {req.houseOwnerName || "Household Member"}
-                    </h4>
-                    <Badge variant={isSelected ? "default" : "outline"} className="text-[10px]">
-                      Door #{req.doorNumber}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-                    <MapPin className="w-3 h-3 text-muted-foreground" />
-                    {mohallaName}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground mt-2 flex items-center gap-1">
-                    <Clock className="w-3 h-3 text-muted-foreground" />
-                    {new Date(req.createdAt).toLocaleString()}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Right Panel: Detailed Review Card */}
-          {selectedRequest && (
-            <div className="lg:col-span-3 space-y-6">
+    <div className="app-page space-y-6">
+    <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5"><div className="space-y-2"><h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Layers className="h-5 w-5" /></span>Requests & verification</h1><p className="max-w-2xl text-sm text-muted-foreground">Review household changes and service applications, one request at a time.</p></div><Button variant="outline" onClick={fetchAllSubmissions} disabled={loading || processing}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</Button></header>
+    {loadError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><p>{loadError}</p><Button variant="outline" size="sm" onClick={fetchAllSubmissions}>Retry</Button></div>}
+    {historyWarning && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-muted-foreground">{historyWarning}</p>}
+    {successMessage && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm"><p>{successMessage}</p><Button variant="ghost" size="sm" aria-label="Dismiss confirmation" onClick={() => setSuccessMessage('')}><X className="h-4 w-4" /></Button></div>}
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Request categories">{tabs.map(([key,label,count,Icon]) => <button type="button" key={key} disabled={processing} aria-pressed={activeTab === key} onClick={() => handleTabChange(key)} className={`flex min-h-20 items-center gap-3 rounded-xl border p-4 text-left transition-colors ${activeTab === key ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted/40'}`}>{React.createElement(Icon,{className:'h-5 w-5 shrink-0 text-primary'})}<span className="min-w-0 flex-1 text-sm font-medium">{label}</span><span className="rounded-full bg-muted px-2 py-1 text-xs tabular-nums">{count}</span></button>)}</div>
+    <Card className="overflow-hidden"><div className="flex flex-wrap items-center gap-3 p-4 sm:p-5"><div className="relative min-w-52 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input aria-label="Search requests" placeholder="Search household, name, door or form number" value={search} onChange={event => { setSearch(event.target.value); setPage(1); setDemisePage(1); }} className="pl-9" /></div><select aria-label="Request status" value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setPage(1); setDemisePage(1); }} className="h-10 rounded-lg border bg-background px-3 text-sm">{['ALL','Pending','Approved','Partially Approved','Rejected','Processed'].map(status => <option key={status} value={status}>{status === 'ALL' ? 'All statuses' : status}</option>)}</select>{search || statusFilter !== 'ALL' ? <Button variant="ghost" onClick={() => { setSearch(''); setStatusFilter('ALL'); setPage(1); setDemisePage(1); }}>Clear filters</Button> : null}</div>
+      {loading ? <div role="status" className="flex items-center justify-center gap-3 border-t py-16 text-sm text-muted-foreground"><RefreshCw className="h-5 w-5 animate-spin" />Loading requests…</div> : <>
+        {activeTab === 'DEATH_CERTIFICATE' && <section className="border-t" aria-label="Demise reports"><div className="flex items-center justify-between gap-3 px-5 py-4"><h2 className="text-sm font-semibold">Reported demises</h2><Badge variant="outline">{demisePagination.totalItems}</Badge></div>{demisePagination.totalItems ? <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead className="border-y bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Deceased member</th><th className="px-5 py-3 font-medium">Household</th><th className="px-5 py-3 font-medium">Date of death</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y">{demisePagination.items.map(report => <tr key={report._id} className="hover:bg-primary/5"><td className="px-5 py-4 font-semibold">{report.deceasedName}<p className="mt-1 text-xs font-normal text-muted-foreground">{report.relationToOwner}</p></td><td className="px-5 py-4">{report.houseOwnerName}<p className="mt-1 text-xs text-muted-foreground">Door {report.doorNumber || '—'}</p></td><td className="px-5 py-4 text-muted-foreground">{dateLabel(report.dateOfDeath)}</td><td className="px-5 py-4"><Badge variant="outline">{report.status}</Badge></td><td className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => { setDemiseReview(report); setDemiseRejectionReason(''); setReviewError(''); }}>Review</Button></td></tr>)}</tbody></table></div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No matching demise reports.</p>}<RequestPagination pagination={demisePagination} disabled={processing} onPageChange={setDemisePage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
+        {(activeTab !== 'DEATH_CERTIFICATE' || currentTabList.length > 0) && <section className="border-t" aria-label="Submitted requests">{activeTab === 'DEATH_CERTIFICATE' && <h2 className="px-5 py-4 text-sm font-semibold">Certificate update requests</h2>}{pagination.totalItems ? <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="border-b bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Household / applicant</th><th className="px-5 py-3 font-medium">Door number</th><th className="px-5 py-3 font-medium">Submitted</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y">{pagination.items.map(request => <tr key={request._id} className="hover:bg-primary/5"><td className="max-w-72 px-5 py-4"><p className="break-words font-semibold">{activeTab === 'MARRIAGE_AID' ? request.memberName : request.houseOwnerName || 'Household member'}</p><p className="mt-1 text-xs text-muted-foreground">{activeTab === 'MARRIAGE_AID' ? `Groom: ${request.spouseName || '—'}` : typeof request.mohalla_id === 'object' ? request.mohalla_id?.mohallaName : ''}</p></td><td className="px-5 py-4">{request.doorNumber || '—'}</td><td className="px-5 py-4 text-muted-foreground">{dateLabel(request.createdAt)}</td><td className="px-5 py-4"><Badge variant="outline">{request.status || 'Pending'}</Badge></td><td className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => selectRequest(request)}>{canReviewRequest(request) ? 'Review' : 'View'}</Button></td></tr>)}</tbody></table></div> : <div className="space-y-2 px-5 py-12 text-center"><CheckCircle className="mx-auto mb-3 h-8 w-8 text-primary/50" /><h2 className="text-base font-semibold">{search || statusFilter !== 'ALL' ? 'No matching requests' : 'You’re all caught up'}</h2><p className="text-sm text-muted-foreground">{search || statusFilter !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'New household submissions will appear here.'}</p></div>}<RequestPagination pagination={pagination} disabled={processing} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
+      </>}
+    </Card>
+    <Dialog open={detailOpen && !!selectedRequest} onOpenChange={open => { if (!processing) setDetailOpen(open); }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"><DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6"><DialogTitle>{tabs.find(item => item[0] === activeTab)?.[1] || 'Review request'}</DialogTitle><DialogDescription>{canReview ? 'Review the requested changes before applying your decision.' : 'View reviewed details and documents.'}</DialogDescription></DialogHeader><div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-6">
+      {detailOpen && selectedRequest && <>
               {/* IF ACTIVE TAB IS MARRIAGE FINANCIAL AID */}
               {activeTab === "MARRIAGE_AID" ? (
                 <>
-                  <Card className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border-amber-500/20">
-                    <CardHeader className="pb-3">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <CardTitle className="text-xl font-bold flex items-center gap-2 text-foreground">
-                            <Coins className="h-5 w-5 text-amber-600" />
-                            Financial Assistance for {selectedRequest.memberName}
-                          </CardTitle>
-                          <CardDescription className="mt-1 text-sm">
-                            Household Owner: <span className="font-semibold text-foreground">{selectedRequest.houseOwnerName}</span> (Door #{selectedRequest.doorNumber}) •{" "}
-                            Submitted {new Date(selectedRequest.createdAt).toLocaleString()}
-                          </CardDescription>
-                        </div>
-                        <Badge className={selectedRequest.status === "Approved" ? "bg-emerald-600" : selectedRequest.status === "Rejected" ? "bg-red-600" : "bg-amber-500"}>
-                          {selectedRequest.status}
-                        </Badge>
-                      </div>
-                    </CardHeader>
-                  </Card>
-
-                  <Card className="border">
-                    <CardHeader className="pb-2 border-b bg-muted/30">
-                      <CardTitle className="text-base font-bold flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-primary" />
-                        Marriage Event & Aid Summary
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Member Getting Married</span>
-                        <span className="font-bold text-foreground text-sm">{selectedRequest.memberName}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Bride / Groom Name</span>
-                        <span className="font-bold text-foreground text-sm">{selectedRequest.spouseName}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Marriage Date</span>
-                        <span className="font-bold text-emerald-600 dark:text-emerald-400 text-sm">{selectedRequest.marriageDate}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Venue</span>
-                        <span className="font-semibold text-foreground text-xs">{selectedRequest.marriageVenue || "N/A"}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Requested Amount</span>
-                        <span className="font-extrabold text-amber-600 dark:text-amber-400 text-lg">₹{selectedRequest.requestedAmount?.toLocaleString("en-IN")}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Approved Amount</span>
-                        <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-lg">
-                          {selectedRequest.status === "Approved" ? `₹${selectedRequest.approvedAmount?.toLocaleString("en-IN")}` : "Pending / N/A"}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Applicant Full Name</span>
-                        <span className="font-semibold text-foreground text-sm">{selectedRequest.applicantName}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Applicant Mobile</span>
-                        <span className="font-semibold text-foreground text-sm">📞 {selectedRequest.contactMobile}</span>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="border">
-                    <CardHeader className="pb-2 border-b bg-muted/30">
-                      <CardTitle className="text-base font-bold flex items-center gap-2">
-                        <MessageSquare className="w-4 h-4 text-primary" />
-                        Reason / Financial Condition Description
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-4">
-                      <p className="text-sm font-medium text-foreground leading-relaxed whitespace-pre-wrap">
-                        "{selectedRequest.reason || "No description provided."}"
-                      </p>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="border">
-                    <CardHeader className="pb-2 border-b bg-muted/30">
-                      <CardTitle className="text-base font-bold flex items-center gap-2">
-                        <CreditCard className="w-4 h-4 text-primary" />
-                        Bank Account & Disbursement Info
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Account Holder Name</span>
-                        <span className="font-semibold text-foreground text-xs">{selectedRequest.bankDetails?.holderName || "N/A"}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Bank Account Number</span>
-                        <span className="font-bold text-foreground text-sm font-mono">{selectedRequest.bankDetails?.accountNo || "N/A"}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">Bank Name & Branch</span>
-                        <span className="font-semibold text-foreground text-xs">{selectedRequest.bankDetails?.bankName || "N/A"}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase block">IFSC Code</span>
-                        <span className="font-bold text-foreground text-sm font-mono">{selectedRequest.bankDetails?.ifscCode || "N/A"}</span>
-                      </div>
-                      {selectedRequest.bankDetails?.upiId ? (
-                        <div className="col-span-2">
-                          <span className="text-[10px] font-bold text-muted-foreground uppercase block">UPI ID</span>
-                          <span className="font-bold text-primary text-xs font-mono">{selectedRequest.bankDetails.upiId}</span>
-                        </div>
-                      ) : null}
-                    </CardContent>
-                  </Card>
-
-                  <Card className="border">
-                    <CardHeader className="pb-2 border-b bg-muted/30">
-                      <CardTitle className="text-base font-bold flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-primary" />
-                        Supporting Documents
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="p-3 bg-muted/30 rounded-lg border flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-bold block">💌 Marriage Invitation Card</span>
-                          <span className="text-[11px] text-muted-foreground">Attached Document</span>
-                        </div>
-                        {selectedRequest.invitationCardDoc ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-8 text-xs gap-1.5 bg-amber-600 text-white hover:bg-amber-700 border-none"
-                            onClick={() => openImageModal(selectedRequest.invitationCardDoc, "Marriage Invitation Card")}
-                          >
-                            <Eye className="w-3.5 h-3.5" /> Preview
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground italic">No File</span>
-                        )}
-                      </div>
-
-                      {[['applicantAadhaarDoc', 'Applicant Aadhaar'], ['groomAadhaarDoc', 'Groom Aadhaar'], ['brideAadhaarDoc', 'Bride Aadhaar']].map(([field, label]) => (
- <div key={field} className="p-3 bg-muted/30 rounded-lg border flex items-center justify-between">
-  <span className="text-xs font-bold">{label}</span>
-  {selectedRequest[field] ? <Button type="button" variant="outline" size="sm" onClick={() => openImageModal(selectedRequest[field], label)}><Eye className="w-3.5 h-3.5" /> Preview</Button> : <span className="text-xs text-muted-foreground">No file uploaded</span>}
- </div>
-))}
-</CardContent>
-                  </Card>
-
-                  {selectedRequest.status === "Rejected" && selectedRequest.rejectionReason && (
-                    <div className="p-4 rounded-xl border border-red-300 dark:border-red-900 bg-red-500/10 space-y-1">
-                      <h5 className="font-bold text-sm text-red-600 dark:text-red-400">❌ Rejection Reason</h5>
-                      <p className="text-xs font-medium text-foreground">{selectedRequest.rejectionReason}</p>
-                    </div>
-                  )}
+                  <MarriageAidDetails request={selectedRequest} onPreview={openImageModal} />
 
                   {selectedRequest.status === "Pending" && (
                     <div className="pt-4 border-t flex items-center justify-end gap-4 bg-card p-4 rounded-xl shadow-md">
@@ -1300,6 +780,7 @@ export default function UpdateRequestsReview() {
                         className="font-bold px-6 bg-red-600 hover:bg-red-700 text-white"
                         onClick={() => {
                           setRejectionReasonInput("");
+                          setAidDecisionError("");
                           setAidRejectDialogOpen(true);
                         }}
                         disabled={processing}
@@ -1308,9 +789,9 @@ export default function UpdateRequestsReview() {
                       </Button>
                       <Button
                         size="lg"
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8"
+                        className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-8"
                         onClick={() => {
-                          setApprovedAmountInput(String(selectedRequest.requestedAmount || 0));
+                          setAidDecisionError("");
                           setAidApproveDialogOpen(true);
                         }}
                         disabled={processing}
@@ -1323,95 +804,54 @@ export default function UpdateRequestsReview() {
               ) : (
                 /* IF ACTIVE TAB IS PROFILE UPDATES, MARRIAGE REGISTRATION, OR DEATH CERTIFICATES */
                 <>
-                  <Card className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent border-primary/20">
-                    <CardHeader className="pb-3">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <CardTitle className="text-xl font-bold flex items-center gap-2">
-                            <Home className="h-5 w-5 text-primary" />
-                            {selectedRequest.houseOwnerName}
+                  <Card className="gap-0 border-primary/20 bg-primary/5 py-0">
+                    <CardHeader className="p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <CardTitle className="flex items-start gap-2 text-base font-semibold">
+                            <Home className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                            <span className="break-words">{selectedRequest.houseOwnerName}</span>
                           </CardTitle>
-                          <CardDescription className="mt-1 text-sm">
+                          <CardDescription className="mt-1 break-words text-xs">
                             Door #{selectedRequest.doorNumber} •{" "}
                             {typeof selectedRequest.mohalla_id === "object"
                               ? selectedRequest.mohalla_id?.mohallaName
                               : "Mohalla"}{" "}
-                            • Submitted {new Date(selectedRequest.createdAt).toLocaleString()}
+                            • Submitted {dateLabel(selectedRequest.createdAt)}
                           </CardDescription>
                         </div>
-                        <Badge className="bg-amber-500 hover:bg-amber-600 text-white font-semibold">
-                          Pending Verification
+                        <Badge className="shrink-0 text-[10px]" variant={canReview ? 'default' : 'outline'}>
+                          {canReview ? 'Pending verification' : selectedRequest.status}
                         </Badge>
                       </div>
                     </CardHeader>
                   </Card>
 
-                  {/* Top Sticky/Action Save Bar */}
-                  <div className="flex items-center justify-between bg-card p-3.5 rounded-xl border shadow-sm">
-                    <div className="text-sm text-muted-foreground flex items-center gap-2">
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {Object.values(approvedFields).filter(Boolean).length} field(s) approved
-                      </span>
-                      <span>•</span>
-                      <span className="font-semibold text-red-600 dark:text-red-400">
-                        {Object.values(approvedFields).filter((v) => v === false).length} field(s) rejected
-                      </span>
-                    </div>
-                    <Button
-                      size="default"
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 shadow-sm"
-                      onClick={handleSaveDecisions}
-                      disabled={processing}
-                    >
-                      {processing ? (
-                        <>
-                          <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                          Saving...
-                        </>
-                      ) : (
-                        <>
-                          <Check className="mr-2 h-4 w-4" />
-                          Save & Apply Selected Updates
-                        </>
-                      )}
-                    </Button>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+                    <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={reviewSection === 'household' ? 'default' : 'outline'} onClick={() => setReviewSection('household')}>Household changes</Button><Button type="button" size="sm" variant={reviewSection === 'members' ? 'default' : 'outline'} onClick={() => setReviewSection('members')}>Family members</Button></div>
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={showUnchanged} onChange={event => { setShowUnchanged(event.target.checked); setFieldPage(1); }} />Show unchanged details</label>
                   </div>
-
                   {/* Side-by-Side Table Header */}
-                  <div className="grid grid-cols-12 gap-4 bg-muted/60 p-3 rounded-lg font-bold text-sm text-muted-foreground uppercase tracking-wider">
+                  <div className="hidden grid-cols-12 gap-4 bg-muted/60 md:grid p-3 rounded-lg font-bold text-sm text-muted-foreground uppercase tracking-wider">
                     <div className="col-span-3">Field Name</div>
                     <div className="col-span-3 text-amber-700 dark:text-amber-400">Current (Old) Data</div>
-                    <div className="col-span-4 text-emerald-700 dark:text-emerald-400">Requested (New) Data</div>
-                    <div className="col-span-2 text-center">Action</div>
+                    <div className="col-span-4 text-primary">Requested (New) Data</div>
+                    <div className="col-span-2 text-center">{canReview ? 'Action' : 'Decision'}</div>
                   </div>
 
                   {/* Fields Rows */}
                   <div className="space-y-3">
                     {(() => {
-                      const allFields = Object.keys(selectedRequest.newData || {});
-                      const modifiedFieldsOnly = allFields.filter((field) => {
-                        const oldVal = selectedRequest.oldData ? selectedRequest.oldData[field] : null;
-                        const newVal = selectedRequest.newData[field];
-
-                        if (field === "members") {
-                          const cleanOld = Array.isArray(oldVal) ? oldVal.map(({ _id, __v, createdAt, updatedAt, ...rest }) => rest) : [];
-                          const cleanNew = Array.isArray(newVal) ? newVal.map(({ _id, __v, createdAt, updatedAt, ...rest }) => rest) : [];
-                          return JSON.stringify(cleanOld) !== JSON.stringify(cleanNew);
-                        }
-
-                        const normOld = oldVal !== null && oldVal !== undefined ? String(oldVal).trim() : "";
-                        const normNew = newVal !== null && newVal !== undefined ? String(newVal).trim() : "";
-                        return normOld !== normNew;
-                      });
-
-                      const displayList = modifiedFieldsOnly.length > 0 ? modifiedFieldsOnly : allFields;
-
-                      return displayList.map((field) => {
+                      const allFields = profileReviewFields(selectedRequest);
+                      const fields = (showUnchanged ? allFields : allFields.filter(field => selectedChangedFields.has(field))).filter(field => reviewSection === 'members' ? field === 'members' : field !== 'members');
+                      const fieldPagination = paginateItems(fields,fieldPage,5);
+                      if (!fields.length) return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No {reviewSection === 'members' ? 'family member' : 'household'} changes in this request.</p>;
+                      return <>{fieldPagination.items.map((field) => {
                         const label = fieldLabels[field] || field;
                         const oldVal = selectedRequest.oldData ? selectedRequest.oldData[field] : null;
                         const newVal = editedData[field] !== undefined ? editedData[field] : selectedRequest.newData[field];
                         
-                        const isChanged = JSON.stringify(oldVal) !== JSON.stringify(selectedRequest.newData[field]);
+                        const isChanged = selectedChangedFields.has(field);
                         const isApproved = approvedFields[field] === true;
                         const isRejected = approvedFields[field] === false;
 
@@ -1436,7 +876,7 @@ export default function UpdateRequestsReview() {
                                   </div>
 
                                   <div className="flex items-center gap-2">
-                                    {isChanged ? (
+                                    {canReview && isChanged ? (
                                       <>
                                         <Button
                                           type="button"
@@ -1444,7 +884,7 @@ export default function UpdateRequestsReview() {
                                           variant={isApproved ? "default" : "outline"}
                                           className={`h-9 px-4 font-bold gap-1 rounded-lg transition-all ${
                                             isApproved
-                                              ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow"
+                                              ? "bg-primary hover:bg-primary/90 text-primary-foreground shadow"
                                               : "text-muted-foreground hover:text-emerald-600 hover:border-emerald-600"
                                           }`}
                                           onClick={() => toggleFieldApproval(field, true)}
@@ -1467,7 +907,7 @@ export default function UpdateRequestsReview() {
                                       </>
                                     ) : (
                                       <Badge variant="outline" className="text-xs">
-                                        Unchanged
+                                        {isChanged ? profileDecisionLabel(selectedRequest, field) : 'Unchanged'}
                                       </Badge>
                                     )}
                                   </div>
@@ -1482,12 +922,12 @@ export default function UpdateRequestsReview() {
                         return (
                           <Card
                             key={field}
-                            className={`border transition-colors ${
+                            className={`gap-0 border py-0 transition-colors ${
                               isChanged ? "border-amber-300 dark:border-amber-800/60" : "opacity-80"
                             }`}
                           >
-                            <CardContent className="p-4 grid grid-cols-12 gap-4 items-center">
-                              <div className="col-span-3 font-semibold text-sm flex items-center gap-2">
+                            <CardContent className="grid grid-cols-2 gap-3 p-4 md:grid-cols-12 md:items-center">
+                              <div className="col-span-2 flex min-w-0 items-center gap-2 text-sm font-semibold md:col-span-3">
                                 <FileText className="w-4 h-4 text-muted-foreground flex-shrink-0" />
                                 <span>{label}</span>
                                 {isChanged && (
@@ -1497,11 +937,13 @@ export default function UpdateRequestsReview() {
                                 )}
                               </div>
 
-                              <div className="col-span-3 text-sm bg-muted/40 p-2.5 rounded-md border border-border/50">
+                              <div className="md:col-span-3 text-sm bg-muted/40 p-2.5 rounded-md border border-border/50">
+                                <p className="mb-1 text-[10px] font-medium uppercase text-muted-foreground md:hidden">Previous</p>
                                 {renderFieldValue(field, oldVal)}
                               </div>
 
-                              <div className="col-span-4 text-sm bg-emerald-50 dark:bg-emerald-950/20 p-2.5 rounded-md border border-emerald-200 dark:border-emerald-800">
+                              <div className="md:col-span-4 text-sm bg-primary/5 p-2.5 rounded-md border border-primary/20">
+                                <p className="mb-1 text-[10px] font-medium uppercase text-muted-foreground md:hidden">Requested</p>
                                 {renderFieldValue(
                                   field,
                                   newVal,
@@ -1510,8 +952,8 @@ export default function UpdateRequestsReview() {
                                 )}
                               </div>
 
-                              <div className="col-span-2 flex items-center justify-center gap-2">
-                                {isChanged ? (
+                              <div className="col-span-2 flex items-center justify-end gap-2 md:justify-center">
+                                {canReview && isChanged ? (
                                   <>
                                     <Button
                                       type="button"
@@ -1519,7 +961,7 @@ export default function UpdateRequestsReview() {
                                       variant={isApproved ? "default" : "outline"}
                                       className={`h-9 w-9 p-0 rounded-full transition-all ${
                                         isApproved
-                                          ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-md scale-110"
+                                          ? "bg-primary hover:bg-primary/90 text-primary-foreground shadow-md scale-110"
                                           : "text-muted-foreground hover:text-emerald-600 hover:border-emerald-600"
                                       }`}
                                       title="Approve field change"
@@ -1544,109 +986,44 @@ export default function UpdateRequestsReview() {
                                   </>
                                 ) : (
                                   <Badge variant="outline" className="text-[11px] text-muted-foreground">
-                                    Unchanged
+                                    {isChanged ? profileDecisionLabel(selectedRequest, field) : 'Unchanged'}
                                   </Badge>
                                 )}
                               </div>
                             </CardContent>
                           </Card>
                         );
-                      });
+                      })}{reviewSection === 'household' && fieldPagination.totalPages > 1 ? <div className="flex items-center justify-between gap-3 border-t pt-4"><p className="text-xs text-muted-foreground">Changes {fieldPagination.startItem}–{fieldPagination.endItem} of {fields.length}</p><div className="flex gap-2"><Button type="button" size="sm" variant="outline" disabled={fieldPagination.page === 1} onClick={() => setFieldPage(fieldPagination.page - 1)}>Previous changes</Button><Button type="button" size="sm" variant="outline" disabled={fieldPagination.page === fieldPagination.totalPages} onClick={() => setFieldPage(fieldPagination.page + 1)}>Next changes</Button></div></div> : null}</>;
                     })()}
                   </div>
 
-                  {/* Bottom Sticky Save Actions */}
-                  <div className="pt-4 border-t flex items-center justify-between bg-card p-4 rounded-xl shadow-md">
-                    <div className="text-sm text-muted-foreground">
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {Object.values(approvedFields).filter(Boolean).length} field(s) approved
-                      </span>
-                      {" • "}
-                      <span className="font-semibold text-red-600 dark:text-red-400">
-                        {Object.values(approvedFields).filter((v) => v === false).length} field(s) rejected
-                      </span>
-                    </div>
-                    <Button
-                      size="lg"
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-8"
-                      onClick={handleSaveDecisions}
-                      disabled={processing}
-                    >
-                      {processing ? (
-                        <>
-                          <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                          Saving...
-                        </>
-                      ) : (
-                        <>
-                          <Check className="mr-2 h-5 w-5" />
-                          Save & Apply Selected Updates
-                        </>
-                      )}
-                    </Button>
-                  </div>
                 </>
               )}
-            </div>
-          )}
-        </div>
-      )}
+      </>}
+    </div>
+    <DialogFooter className="shrink-0 flex-wrap border-t bg-muted/20 p-4 sm:px-6">
+      {reviewError && <p role="alert" className="w-full text-sm text-destructive">{reviewError}</p>}
+      {activeTab !== 'MARRIAGE_AID' && <p className="mr-auto self-center text-xs text-muted-foreground">{canReview ? <>{Object.values(approvedFields).filter(Boolean).length} approved · {Object.values(approvedFields).filter(value => value === false).length} rejected</> : <>{selectedRequest?.status} · Read only{selectedRequest?.processedAt ? ` · Reviewed ${dateLabel(selectedRequest.processedAt)}` : ''}</>}</p>}
+      <Button variant="outline" disabled={processing} onClick={() => setDetailOpen(false)}>Close</Button>
+      {activeTab !== 'MARRIAGE_AID' && canReview && <Button disabled={processing || !Object.keys(approvedFields).length} onClick={handleSaveDecisions}>{processing ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Apply decisions</Button>}
+    </DialogFooter></DialogContent></Dialog>
+    <Dialog open={!!demiseReview} onOpenChange={open => { if (!open && !processing) setDemiseReview(null); }}><DialogContent className="sm:max-w-2xl"><DialogHeader><DialogTitle>Review demise report</DialogTitle><DialogDescription>Household notification and supporting certificate.</DialogDescription></DialogHeader>{demiseReview && <div className="space-y-5"><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">{[['Deceased member',demiseReview.deceasedName],['Household',demiseReview.houseOwnerName],['Door number',demiseReview.doorNumber],['Date of death',dateLabel(demiseReview.dateOfDeath)],['Relation',demiseReview.relationToOwner],['Status',demiseReview.status]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value || 'Not provided'}</dd></div>)}</dl>{demiseReview.causeOrNotes && <div className="rounded-xl border bg-muted/20 p-4"><h3 className="mb-2 text-xs text-muted-foreground">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{demiseReview.causeOrNotes}</p></div>}{demiseReview.deathCertificateDoc ? <Button variant="outline" onClick={() => openImageModal(demiseReview.deathCertificateDoc,'Death certificate')}><Eye className="mr-2 h-4 w-4" />View certificate</Button> : <p className="text-sm text-muted-foreground">No optional certificate attached.</p>}{demiseReview.status === 'Pending' && <div className="space-y-2"><label htmlFor="demise-rejection-note" className="text-sm font-medium">Rejection note <span className="font-normal text-muted-foreground">(optional)</span></label><textarea id="demise-rejection-note" value={demiseRejectionReason} onChange={event => setDemiseRejectionReason(event.target.value)} maxLength={2000} disabled={processing} placeholder="Explain any correction the household needs to make" className="min-h-20 w-full rounded-lg border bg-background p-3 text-sm" /><p className="text-xs text-muted-foreground">Sent to the household if you reject this report. {demiseRejectionReason.length}/2,000</p></div>}{reviewError && <p role="alert" className="text-sm text-destructive">{reviewError}</p>}</div>}<DialogFooter><Button variant="outline" disabled={processing} onClick={() => setDemiseReview(null)}>Close</Button>{demiseReview?.status === 'Pending' && <><Button variant="outline" disabled={processing} onClick={() => handleProcessDemiseReport(demiseReview._id,'REJECT')}>Reject</Button><Button disabled={processing} onClick={() => handleProcessDemiseReport(demiseReview._id,'APPROVE')}>{processing && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}Approve report</Button></>}</DialogFooter></DialogContent></Dialog>
 
-      {/* Full Document & Image Preview Modal */}
-      <Dialog open={!!previewImage} onOpenChange={() => setPreviewImage(null)}>
-        <DialogContent className="max-w-4xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ImageIcon className="h-5 w-5 text-primary" />
-              {previewTitle}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="flex items-center justify-center p-4 bg-black/5 rounded-lg border min-h-[400px]">
-            {previewImage && (
-              previewImage.startsWith("data:application/pdf") || previewImage.endsWith(".pdf") ? (
-                <iframe
-                  src={previewImage}
-                  title={previewTitle}
-                  className="w-full h-[75vh] rounded-lg border shadow-lg"
-                />
-              ) : (
-                <img
-                  src={previewImage}
-                  alt="Document Full Preview"
-                  className="max-h-[75vh] w-auto object-contain rounded-lg border shadow-xl"
-                />
-              )
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DocumentPreviewDialog preview={previewImage ? { url: previewImage, title: previewTitle } : null} onClose={() => setPreviewImage(null)} />
 
       {/* Marriage Aid Approve Modal */}
-      <Dialog open={aidApproveDialogOpen} onOpenChange={setAidApproveDialogOpen}>
+      <Dialog open={aidApproveDialogOpen} onOpenChange={open => { if (!processing) setAidApproveDialogOpen(open); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-emerald-600">
               <CheckCircle className="h-5 w-5" /> Approve Marriage Financial Aid
             </DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
-            <p className="text-sm text-muted-foreground">
-              Confirm approval for <span className="font-bold text-foreground">{selectedRequest?.memberName}</span>. Enter the final approved amount below:
-            </p>
-            <div>
-              <label className="text-xs font-bold uppercase text-muted-foreground block mb-1">Approved Amount (₹)</label>
-              <Input
-                type="number"
-                value={approvedAmountInput}
-                onChange={(e) => setApprovedAmountInput(e.target.value)}
-                className="text-base font-bold"
-                placeholder="e.g. 25000"
-              />
-            </div>
-          </div>
+          <MarriageAidApprovalSummary request={selectedRequest} />
+          {aidDecisionError ? <p role="alert" className="text-sm text-destructive">{aidDecisionError}</p> : null}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAidApproveDialogOpen(false)}>Cancel</Button>
-            <Button className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold" onClick={handleApproveAidSubmit} disabled={processing}>
+            <Button variant="outline" disabled={processing} onClick={() => setAidApproveDialogOpen(false)}>Cancel</Button>
+            <Button className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold" onClick={handleApproveAidSubmit} disabled={processing}>
               {processing ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />} Confirm Approval
             </Button>
           </DialogFooter>
@@ -1654,7 +1031,7 @@ export default function UpdateRequestsReview() {
       </Dialog>
 
       {/* Marriage Aid Reject Modal */}
-      <Dialog open={aidRejectDialogOpen} onOpenChange={setAidRejectDialogOpen}>
+      <Dialog open={aidRejectDialogOpen} onOpenChange={open => { if (!processing) setAidRejectDialogOpen(open); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-red-600">
@@ -1676,8 +1053,9 @@ export default function UpdateRequestsReview() {
               />
             </div>
           </div>
+          {aidDecisionError ? <p role="alert" className="text-sm text-destructive">{aidDecisionError}</p> : null}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAidRejectDialogOpen(false)}>Cancel</Button>
+            <Button variant="outline" disabled={processing} onClick={() => setAidRejectDialogOpen(false)}>Cancel</Button>
             <Button variant="destructive" className="font-bold" onClick={handleRejectAidSubmit} disabled={processing}>
               {processing ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <X className="mr-2 h-4 w-4" />} Confirm Rejection
             </Button>

@@ -1,0 +1,136 @@
+TAP version 13
+# Subtest: audience summaries never label kariya-only or mohalla-only notices as the entire Jamaat
+ok 1 - audience summaries never label kariya-only or mohalla-only notices as the entire Jamaat
+  ---
+  duration_ms: 27.440459
+  type: 'test'
+  ...
+# Subtest: expiry and event dates remain active through their full Jamaat day
+ok 2 - expiry and event dates remain active through their full Jamaat day
+  ---
+  duration_ms: 115.288125
+  type: 'test'
+  ...
+# Subtest: published-date filters include both endpoints in the Jamaat timezone
+ok 3 - published-date filters include both endpoints in the Jamaat timezone
+  ---
+  duration_ms: 1.095917
+  type: 'test'
+  ...
+# Subtest: all composer steps are validated before a final submission
+ok 4 - all composer steps are validated before a final submission
+  ---
+  duration_ms: 3.102375
+  type: 'test'
+  ...
+# Subtest: browser logout removes credentials and household cache while preserving appearance and unrelated drafts
+ok 5 - browser logout removes credentials and household cache while preserving appearance and unrelated drafts
+  ---
+  duration_ms: 24.341792
+  type: 'test'
+  ...
+# Subtest: desktop logout also clears the persisted token and cached session even if IPC fails
+ok 6 - desktop logout also clears the persisted token and cached session even if IPC fails
+  ---
+  duration_ms: 0.890958
+  type: 'test'
+  ...
+# Subtest: current aid documents match the mobile form and recognise PDF links with query strings
+ok 7 - current aid documents match the mobile form and recognise PDF links with query strings
+  ---
+  duration_ms: 37.501625
+  type: 'test'
+  ...
+# Subtest: review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+ok 8 - review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+  ---
+  duration_ms: 1.460125
+  type: 'test'
+  ...
+# Subtest: approval uses the fixed read-only assistance amount and rejected decisions require a reason
+ok 9 - approval uses the fixed read-only assistance amount and rejected decisions require a reason
+  ---
+  duration_ms: 97.444208
+  type: 'test'
+  ...
+# Subtest: failed list fetches are errors rather than a misleading empty successful inbox
+ok 10 - failed list fetches are errors rather than a misleading empty successful inbox
+  ---
+  duration_ms: 1.406916
+  type: 'test'
+  ...
+# Subtest: review submissions preserve server conflict messages and use the shared API route
+ok 11 - review submissions preserve server conflict messages and use the shared API route
+  ---
+  duration_ms: 1.675125
+  type: 'test'
+  ...
+# Subtest: refresh replaces the selected request with its current server record
+ok 12 - refresh replaces the selected request with its current server record
+  ---
+  duration_ms: 0.921125
+  type: 'test'
+  ...
+# Subtest: one unavailable review module does not hide the other submitted requests
+ok 13 - one unavailable review module does not hide the other submitted requests
+  ---
+  duration_ms: 17.545
+  type: 'test'
+  ...
+# Subtest: a stale review conflict refreshes before returning and retains the server explanation
+ok 14 - a stale review conflict refreshes before returning and retains the server explanation
+  ---
+  duration_ms: 1.480125
+  type: 'test'
+  ...
+# Subtest: malformed or unsuccessful review responses cannot report a committed decision
+ok 15 - malformed or unsuccessful review responses cannot report a committed decision
+  ---
+  duration_ms: 4.668375
+  type: 'test'
+  ...
+# Subtest: canonical demise traces are distinguished from editable certificate requests
+ok 16 - canonical demise traces are distinguished from editable certificate requests
+  ---
+  duration_ms: 2.083542
+  type: 'test'
+  ...
+# Subtest: demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+ok 17 - demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+  ---
+  duration_ms: 3.71475
+  type: 'test'
+  ...
+# Subtest: unchanged marriages do not hide ordinary profile requests in the marriage tab
+ok 18 - unchanged marriages do not hide ordinary profile requests in the marriage tab
+  ---
+  duration_ms: 11.7095
+  type: 'test'
+  ...
+# Subtest: actual spouse and demise deltas select their appropriate review lists
+ok 19 - actual spouse and demise deltas select their appropriate review lists
+  ---
+  duration_ms: 1.243625
+  type: 'test'
+  ...
+# Subtest: changed fields ignore metadata and compare structured values accurately
+ok 20 - changed fields ignore metadata and compare structured values accurately
+  ---
+  duration_ms: 2.912333
+  type: 'test'
+  ...
+# Subtest: legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+ok 21 - legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+  ---
+  duration_ms: 1.377542
+  type: 'test'
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 21
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 455.46525

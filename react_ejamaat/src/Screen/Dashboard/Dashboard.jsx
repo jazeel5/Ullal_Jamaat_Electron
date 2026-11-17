@@ -703,10 +703,10 @@ export default function Dashboard() {
   }, [selectedMohalla, allStats]);
 
   return (
-    <div className="min-h-screen bg-background overflow-y-auto max-h-[calc(100vh-64px)] pb-12">
+    <div className="min-w-0 bg-background pb-8">
       {/* Header */}
       <div className="border-b bg-gradient-to-r from-card to-card/50 px-4 py-8">
-        <div className="max-w-9xl mx-auto">
+        <div className="w-full min-w-0">
           <div className="flex items-center justify-between gap-4">
             <div className="flex-1">
               <h1 className="text-4xl font-bold tracking-tight">Dashboard</h1>
@@ -742,7 +742,7 @@ export default function Dashboard() {
       </div>
 
       {/* Main Content */}
-      <div className="p-4 max-w-9xl mx-auto space-y-6">
+      <div className="p-4 w-full min-w-0 space-y-6">
         {/* Filter Section */}
         <div className="space-y-4">
           <div className="flex gap-3 justify-end">
@@ -757,7 +757,7 @@ export default function Dashboard() {
               </Button>
 
               {showFilterMenu && (
-                <div className="absolute right-0 top-12 w-96 bg-card border border-border rounded-lg shadow-xl z-50 max-h-[600px] overflow-hidden flex flex-col">
+                <div className="absolute right-0 top-12 w-[min(24rem,calc(100vw-2rem))] bg-card border border-border rounded-lg shadow-xl z-50 max-h-[600px] overflow-hidden flex flex-col">
                   <div className="p-4 border-b flex items-center justify-between sticky top-0 bg-card z-10">
                     <h3 className="font-semibold text-sm">
                       Select Mohalla (Facility Cards Only)
@@ -1072,7 +1072,7 @@ export default function Dashboard() {
                     />
                     <DataRow
                       label="Specially Abled Members"
-                      value={`${(population || []).filter((p) => p?.member?.disablity === "yes").length} Members`}
+                      value={`${(population || []).filter((p) => String(p?.member?.disablity || "").toLowerCase() === "yes").length} Members`}
                     />
                   </div>
                 </CardContent>

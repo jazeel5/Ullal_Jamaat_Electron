@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: pagination limits records and never invents a first result for empty filters
+ok 1 - pagination limits records and never invents a first result for empty filters
+  ---
+  duration_ms: 16.742542
+  type: 'test'
+  ...
+# Subtest: a refreshed list clamps stale pages after a request has been processed
+ok 2 - a refreshed list clamps stale pages after a request has been processed
+  ---
+  duration_ms: 0.641583
+  type: 'test'
+  ...
+# Subtest: search finds household, bride, groom and form identifiers without serializing private documents
+ok 3 - search finds household, bride, groom and form identifiers without serializing private documents
+  ---
+  duration_ms: 1.03775
+  type: 'test'
+  ...
+# Subtest: unchanged marriages do not hide ordinary profile requests in the marriage tab
+ok 4 - unchanged marriages do not hide ordinary profile requests in the marriage tab
+  ---
+  duration_ms: 16.055792
+  type: 'test'
+  ...
+# Subtest: actual spouse and demise deltas select their appropriate review lists
+ok 5 - actual spouse and demise deltas select their appropriate review lists
+  ---
+  duration_ms: 0.681375
+  type: 'test'
+  ...
+# Subtest: changed fields ignore metadata and compare structured values accurately
+ok 6 - changed fields ignore metadata and compare structured values accurately
+  ---
+  duration_ms: 8.41425
+  type: 'test'
+  ...
+# Subtest: legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+ok 7 - legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+  ---
+  duration_ms: 1.495792
+  type: 'test'
+  ...
+# Subtest: indexed searches preserve category/status matches without reading member snapshots again
+ok 8 - indexed searches preserve category/status matches without reading member snapshots again
+  ---
+  duration_ms: 1.596458
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 186.260334

@@ -1,0 +1,238 @@
+TAP version 13
+# Subtest: delete visibility follows server account permissions
+ok 1 - delete visibility follows server account permissions
+  ---
+  duration_ms: 7.200584
+  type: 'test'
+  ...
+# Subtest: expiry and event dates remain active through their full Jamaat day
+ok 2 - expiry and event dates remain active through their full Jamaat day
+  ---
+  duration_ms: 58.385916
+  type: 'test'
+  ...
+# Subtest: published-date filters include both endpoints in the Jamaat timezone
+ok 3 - published-date filters include both endpoints in the Jamaat timezone
+  ---
+  duration_ms: 0.91375
+  type: 'test'
+  ...
+# Subtest: all composer steps are validated before a final submission
+ok 4 - all composer steps are validated before a final submission
+  ---
+  duration_ms: 0.4485
+  type: 'test'
+  ...
+# Subtest: announcement and review requests use the same stored server session
+ok 5 - announcement and review requests use the same stored server session
+  ---
+  duration_ms: 8.297583
+  type: 'test'
+  ...
+# Subtest: API routing never forwards the session token to an unrelated origin
+ok 6 - API routing never forwards the session token to an unrelated origin
+  ---
+  duration_ms: 1.294709
+  type: 'test'
+  ...
+# Subtest: download failure at 6% stays visible and can be retried before explicit installation
+ok 7 - download failure at 6% stays visible and can be retried before explicit installation
+  ---
+  duration_ms: 2.456917
+  type: 'test'
+  ...
+# Subtest: concurrent menu and toolbar actions do not start duplicate checks or downloads
+ok 8 - concurrent menu and toolbar actions do not start duplicate checks or downloads
+  ---
+  duration_ms: 0.626334
+  type: 'test'
+  ...
+# Subtest: manual checks report no update and network errors support retry
+ok 9 - manual checks report no update and network errors support retry
+  ---
+  duration_ms: 0.30525
+  type: 'test'
+  ...
+# Subtest: development and portable builds explain why installation updates are unavailable
+ok 10 - development and portable builds explain why installation updates are unavailable
+  ---
+  duration_ms: 0.55425
+  type: 'test'
+  ...
+# Subtest: an installer launch error remains visible and permits a second install attempt
+ok 11 - an installer launch error remains visible and permits a second install attempt
+  ---
+  duration_ms: 1.187875
+  type: 'test'
+  ...
+# Subtest: desktop login uses the server-issued token and maps contact to phone
+ok 12 - desktop login uses the server-issued token and maps contact to phone
+  ---
+  duration_ms: 3.699875
+  type: 'test'
+  ...
+# Subtest: a rejected password never becomes a desktop session, including HTTP 200 rejection
+ok 13 - a rejected password never becomes a desktop session, including HTTP 200 rejection
+  ---
+  duration_ms: 0.381125
+  type: 'test'
+  ...
+# Subtest: network failure does not authenticate and preserves a useful error
+ok 14 - network failure does not authenticate and preserves a useful error
+  ---
+  duration_ms: 0.339042
+  type: 'test'
+  ...
+# Subtest: profile validates the same server token and strips authentication secrets
+ok 15 - profile validates the same server token and strips authentication secrets
+  ---
+  duration_ms: 0.526292
+  type: 'test'
+  ...
+# Subtest: expired or legacy tokens require login instead of returning another administrator
+ok 16 - expired or legacy tokens require login instead of returning another administrator
+  ---
+  duration_ms: 0.364083
+  type: 'test'
+  ...
+# Subtest: an absent session does not query the server or substitute an account
+ok 17 - an absent session does not query the server or substitute an account
+  ---
+  duration_ms: 1.251666
+  type: 'test'
+  ...
+# Subtest: restores the desktop token without using browser storage
+ok 18 - restores the desktop token without using browser storage
+  ---
+  duration_ms: 5.840417
+  type: 'test'
+  ...
+# Subtest: startup rejects a missing IPC handler instead of hanging
+ok 19 - startup rejects a missing IPC handler instead of hanging
+  ---
+  duration_ms: 0.887834
+  type: 'test'
+  ...
+# Subtest: an unresponsive desktop session times out
+ok 20 - an unresponsive desktop session times out
+  ---
+  duration_ms: 12.664375
+  type: 'test'
+  ...
+# Subtest: independent datasets start together and one failure does not discard successful data
+ok 21 - independent datasets start together and one failure does not discard successful data
+  ---
+  duration_ms: 2.965333
+  type: 'test'
+  ...
+# Subtest: already connected database returns immediately
+ok 22 - already connected database returns immediately
+  ---
+  duration_ms: 1.0045
+  type: 'test'
+  ...
+# Subtest: database connection completion cleans up both listeners
+ok 23 - database connection completion cleans up both listeners
+  ---
+  duration_ms: 0.426375
+  type: 'test'
+  ...
+# Subtest: connection errors clean up the pending connected listener
+ok 24 - connection errors clean up the pending connected listener
+  ---
+  duration_ms: 0.788583
+  type: 'test'
+  ...
+# Subtest: database wait times out and removes pending listeners
+ok 25 - database wait times out and removes pending listeners
+  ---
+  duration_ms: 5.804709
+  type: 'test'
+  ...
+# Subtest: current aid documents match the mobile form and recognise PDF links with query strings
+ok 26 - current aid documents match the mobile form and recognise PDF links with query strings
+  ---
+  duration_ms: 8.37525
+  type: 'test'
+  ...
+# Subtest: review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+ok 27 - review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+  ---
+  duration_ms: 1.537083
+  type: 'test'
+  ...
+# Subtest: approval uses the fixed read-only assistance amount and rejected decisions require a reason
+ok 28 - approval uses the fixed read-only assistance amount and rejected decisions require a reason
+  ---
+  duration_ms: 24.458834
+  type: 'test'
+  ...
+# Subtest: failed list fetches are errors rather than a misleading empty successful inbox
+ok 29 - failed list fetches are errors rather than a misleading empty successful inbox
+  ---
+  duration_ms: 0.659542
+  type: 'test'
+  ...
+# Subtest: review submissions preserve server conflict messages and use the shared API route
+ok 30 - review submissions preserve server conflict messages and use the shared API route
+  ---
+  duration_ms: 0.482625
+  type: 'test'
+  ...
+# Subtest: refresh replaces the selected request with its current server record
+ok 31 - refresh replaces the selected request with its current server record
+  ---
+  duration_ms: 0.300583
+  type: 'test'
+  ...
+# Subtest: pagination limits records and never invents a first result for empty filters
+ok 32 - pagination limits records and never invents a first result for empty filters
+  ---
+  duration_ms: 7.073375
+  type: 'test'
+  ...
+# Subtest: a refreshed list clamps stale pages after a request has been processed
+ok 33 - a refreshed list clamps stale pages after a request has been processed
+  ---
+  duration_ms: 0.499833
+  type: 'test'
+  ...
+# Subtest: search finds household, bride, groom and form identifiers without serializing private documents
+ok 34 - search finds household, bride, groom and form identifiers without serializing private documents
+  ---
+  duration_ms: 0.338792
+  type: 'test'
+  ...
+# Subtest: unchanged marriages do not hide ordinary profile requests in the marriage tab
+ok 35 - unchanged marriages do not hide ordinary profile requests in the marriage tab
+  ---
+  duration_ms: 6.2335
+  type: 'test'
+  ...
+# Subtest: actual spouse and demise deltas select their appropriate review lists
+ok 36 - actual spouse and demise deltas select their appropriate review lists
+  ---
+  duration_ms: 0.768417
+  type: 'test'
+  ...
+# Subtest: changed fields ignore metadata and compare structured values accurately
+ok 37 - changed fields ignore metadata and compare structured values accurately
+  ---
+  duration_ms: 1.075375
+  type: 'test'
+  ...
+# Subtest: release validation rejects a portable executable overwriting the setup artifact
+ok 38 - release validation rejects a portable executable overwriting the setup artifact
+  ---
+  duration_ms: 40.099083
+  type: 'test'
+  ...
+1..38
+# tests 38
+# suites 0
+# pass 38
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 302.143875

@@ -1,0 +1,28 @@
+{
+  "date": "2026-11-16",
+  "fixes": [
+    "Failed or malformed desktop IPC refreshes cannot replace cached datasets or their files",
+    "Explicit dataset-field parsing is independent of response key order",
+    "Each online household save triggers a new refresh revision",
+    "Only the matching completed revision clears its pending signal",
+    "A pending local-insert queue is synchronized before a new-data refresh",
+    "Sync flags settle after successful or failed attempts"
+  ],
+  "validation": {
+    "client_tests_passed": 61,
+    "new_startup_regressions": 7,
+    "vite_build": "passed",
+    "diff_check": "passed",
+    "new_helper_lint": "clean",
+    "legacy_auth_context_lint": "16 pre-existing errors / 2 warnings retained"
+  },
+  "files": [
+    "react_ejamaat/src/Screen/AuthContext.jsx",
+    "react_ejamaat/src/lib/startupRefresh.js",
+    "tests/startupRefresh.test.js"
+  ],
+  "limits": [
+    "No live household or request mutations were performed by this agent.",
+    "Existing legacy AuthContext lint findings and Vite large-chunk warning remain."
+  ]
+}

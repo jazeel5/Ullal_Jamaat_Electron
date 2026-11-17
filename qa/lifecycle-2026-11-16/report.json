@@ -1,0 +1,88 @@
+{
+  "scope": "Client request review lifecycle, announcement audience summary, and logout",
+  "databaseWrites": false,
+  "liveReviews": false,
+  "isolatedBrowser": {
+    "url": "http://127.0.0.1:5174",
+    "apiBaseUrl": "http://127.0.0.1:5003/api",
+    "originalApiConfigurationModified": false,
+    "electronSessionModified": false
+  },
+  "fixes": [
+    "Load profile, marriage aid, and demise inboxes independently",
+    "Review canonical demise reports once instead of offering unsupported duplicate trace reviews",
+    "Refresh stale request data after HTTP 409 while preserving the server explanation",
+    "Refresh household data after demise decisions without uploading the offline queue",
+    "Review older full snapshots with explicit decisions for unchanged allowed fields",
+    "Preserve administrator decisions and member IDs while stripping protected household metadata",
+    "Send optional demise rejection notes within the server 2000-character limit",
+    "Show the correct audience for notices targeting only kariyas or mohallas",
+    "Clear credentials and household caches on logout while preserving appearance preferences",
+    "Memoize request category/member diffs and per-record searchable values between fetched inbox revisions",
+    "Skip hidden review detail rendering after the detail dialog closes",
+    "Fetch staff all-status household request history, with pending-only fallback and visible upgrade warning exclusively forHTTP404",
+    "Render processed profile and marriage requests read-only while retaining recorded decisions, document previews and pagination",
+    "Block processed request mutations before issuing an API request"
+  ],
+  "validation": {
+    "focusedTests": {
+      "passed": 21,
+      "failed": 0
+    },
+    "clientTests": {
+      "passed": 77,
+      "failed": 0
+    },
+    "scopedEslint": "passed",
+    "viteBuild": "passed",
+    "viteBuildSeconds": 5.03,
+    "gitDiffCheck": "passed",
+    "serverProfileFieldContract": "Client PROFILE_REVIEW_FIELDS exactly matches server TOP_FIELDS",
+    "isolatedUiHttpStatus": 200,
+    "isolatedApiModuleRoute": "verified",
+    "requestIndexTests": {
+      "passed": 8,
+      "failed": 0
+    },
+    "requestIndexEslint": "passed",
+    "bundleSizes": [
+      {
+        "asset": "dist/assets/UpdateRequestsReview-4zpVEag4.js",
+        "kilobytes": 42.9,
+        "gzipKilobytes": 10.62
+      },
+      {
+        "asset": "dist/assets/Dashboard-CzLuS-hc.js",
+        "kilobytes": 391.38,
+        "gzipKilobytes": 112.51
+      },
+      {
+        "asset": "dist/assets/index-u-MpTTpW.js",
+        "kilobytes": 426.82,
+        "gzipKilobytes": 133.51
+      }
+    ],
+    "sharedSourceReview": "No additional critical findings after browser SyncData error/finally fix; lazy imports and responsive app shell reviewed read-only",
+    "historyTests": {
+      "passed": 17,
+      "failed": 0
+    },
+    "historyEslint": "passed"
+  },
+  "logs": [
+    "focused-tests.log",
+    "client-tests.log",
+    "request-eslint.log",
+    "client-build.log",
+    "vite.log",
+    "request-index-tests.log",
+    "request-index-eslint.log",
+    "history-tests.log",
+    "history-eslint.log"
+  ],
+  "limits": [
+    "Parent agent owns the actual simulator/browser lifecycle walkthrough and disposable API mutations",
+    "Client pagination bounds rendered records; existing API list endpoints still return full arrays",
+    "No production approval, rejection, announcement publication, upload, or database write was performed by this agent"
+  ]
+}

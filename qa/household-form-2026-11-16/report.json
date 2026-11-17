@@ -1,0 +1,36 @@
+{
+  "date": "2026-11-16",
+  "scope": "Client household registration and editing (ControlFamily)",
+  "changes": [
+    "Household \u2192 Members \u2192 Review wizard",
+    "One member at a time with Basic, Education & work, Documents & needs subpages",
+    "Five members per review summary page",
+    "Existing family_id hydration runs once while late location options still refresh",
+    "Validation occurs before uploads or persistence and points to the invalid member page",
+    "Male/Female options only; finite non-negative numeric values and valid phone/date checks",
+    "Uploads operate on an independent payload, preserving file inputs after failed saves",
+    "Explicit IPC/API success checks and guarded duplicate submissions",
+    "Offline queue record is matched by stable household ID rather than updatedData[0]",
+    "Canonical offline save is distinguished from cache-write failure and cannot be accidentally resubmitted",
+    "Browser fallback uses authenticated staff household APIs; existing desktop/offline paths retained",
+    "Unused axios import removed"
+  ],
+  "checks": {
+    "all_client_tests_passed": 54,
+    "household_tests": 9,
+    "eslint_errors": 0,
+    "eslint_warnings": 0,
+    "vite_build": "passed; existing large-chunk warning",
+    "diff_check": "passed"
+  },
+  "files": [
+    "react_ejamaat/src/Screen/Family/ControlFamily.jsx",
+    "react_ejamaat/src/lib/clientHouseholdForm.js",
+    "tests/clientHouseholdForm.test.js"
+  ],
+  "limits": [
+    "No live household was created, edited, uploaded or deleted by this agent.",
+    "Visual checks belong to the parent task.",
+    "Existing Electron aggregate/offline statistics algorithms were preserved."
+  ]
+}

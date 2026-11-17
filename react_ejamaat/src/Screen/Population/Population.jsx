@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useDeferredValue } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, Eye, Users, Calendar, Filter, X, Image as ImageIcon } from "lucide-react";
 import { useGlobalContext } from "../AuthContext";
@@ -401,6 +401,7 @@ export default function Population() {
   const { population } = useGlobalContext();
 
   const [searchTerm, setSearchTerm] = useState("");
+  const deferredSearch = useDeferredValue(searchTerm);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [sortConfig, setSortConfig] = useState({
@@ -532,21 +533,21 @@ export default function Population() {
 
   // Filter population
   const filteredPopulation = useMemo(() => {
+    const searchLower = deferredSearch.trim().toLowerCase();
     return (
       population?.filter((item) => {
         const member = item?.member || {};
         const family = item?.familyData || {};
 
         // Search filter
-        const searchLower = searchTerm.toLowerCase();
         const matchesSearch =
           member.fullName?.toLowerCase().includes(searchLower) ||
           member.gender?.toLowerCase().includes(searchLower) ||
           member.occupation?.toLowerCase().includes(searchLower) ||
-          family.mobileNumber?.includes(searchTerm) ||
+          String(family.mobileNumber ?? "").includes(searchLower) ||
           family.houseAddress?.toLowerCase().includes(searchLower) ||
-          family.form_no?.toLowerCase().includes(searchLower) ||
-          family.doorNumber?.toLowerCase().includes(searchLower) ||
+          String(family.form_no ?? "").toLowerCase().includes(searchLower) ||
+          String(family.doorNumber ?? "").toLowerCase().includes(searchLower) ||
           family.houseOwnerName?.toLowerCase().includes(searchLower);
 
         // Gender filter
@@ -690,7 +691,7 @@ export default function Population() {
         );
       }) || []
     );
-  }, [population, searchTerm, filters]);
+  }, [population, deferredSearch, filters]);
 
   // Sort population
   const sortedPopulation = useMemo(() => {
@@ -774,15 +775,13 @@ export default function Population() {
   };
 
   // Get stats
-  const getStats = () => {
+  const stats = useMemo(() => {
     return {
       totalMembers: population?.length || 0,
       totalFamilies:
         new Set(population?.map((p) => p?.familyData?._id)).size || 0,
     };
-  };
-
-  const stats = getStats();
+  }, [population]);
 
   // Handle view member modal
   const handleViewMember = (item) => {
@@ -926,7 +925,7 @@ export default function Population() {
   ];
 
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)]">
+    <div className="directory-page">
       {/* Header Section */}
       <div className="border-b bg-background px-4 py-6 flex-shrink-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
@@ -938,7 +937,7 @@ export default function Population() {
           </div>
 
           {/* Stats Cards - Right Side */}
-          <div className="flex flex-wrap gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-4">
             <StatsCard
               icon={Users}
               title="Total Members"

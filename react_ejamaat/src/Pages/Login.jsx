@@ -1,3 +1,4 @@
+import { apiUrl } from "../lib/apiClient";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -77,10 +78,9 @@ export default function Login() {
         if (response.success) {
           setGeneralError(response?.message);
           let AuthToken = response?.token;
-          setIsLoggedIn(AuthToken);
-
-          // Set token to Electron store
+          // Persist the server session before any profile/data request starts.
           await ipcRenderer.invoke("store-token", AuthToken);
+          setIsLoggedIn(AuthToken);
 
           navigate("/dashboard");
         } else {
@@ -92,36 +92,21 @@ export default function Login() {
         setSpinner(false);
       }
     } else {
-      // Browser mode fallback (when opened directly in browser like Chrome)
       try {
-        const res = await fetch("http://localhost:5002/api/user/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contact: data.contact, phone: data.contact, password: data.password }),
+        const res = await fetch(apiUrl('/member/login'), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone: data.contact, password: data.password }),
         });
-        const response = await res.json().catch(() => null);
-
-        if (response && response.success) {
-          const AuthToken = response.token || "browser-token";
-          localStorage.setItem("Token", AuthToken);
-          setIsLoggedIn(AuthToken);
-          navigate("/dashboard");
-        } else {
-          // If response had error message, show it, otherwise set token for dev testing in browser
-          const AuthToken = "browser-dev-token";
-          localStorage.setItem("Token", AuthToken);
-          setIsLoggedIn(AuthToken);
-          navigate("/dashboard");
+        const response = await res.json();
+        if (!res.ok || !(response.status === true || response.success === true) || !response.token) {
+          setGeneralError(response.message || "Incorrect contact or password");
+          return;
         }
-      } catch (err) {
-        // Fallback for offline browser testing
-        const AuthToken = "browser-dev-token";
-        localStorage.setItem("Token", AuthToken);
-        setIsLoggedIn(AuthToken);
+        localStorage.setItem("Token", response.token);
+        setIsLoggedIn(response.token);
         navigate("/dashboard");
-      } finally {
-        setSpinner(false);
-      }
+      } catch (_) { setGeneralError("Could not connect to the server. Please try again."); }
+      finally { setSpinner(false); }
     }
   };
 

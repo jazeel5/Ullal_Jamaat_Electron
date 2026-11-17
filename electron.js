@@ -11,6 +11,12 @@ const os = require("os");
 const fs = require("fs");
 const https = require("https");
 
+// A separate local profile keeps caches and pending uploads from other databases isolated.
+if (process.env.ULLAL_LOCAL_USER_DATA) {
+  fs.mkdirSync(process.env.ULLAL_LOCAL_USER_DATA, { recursive: true });
+  app.setPath("userData", process.env.ULLAL_LOCAL_USER_DATA);
+}
+
 const { autoUpdater } = require("electron-updater");
 const log = require("electron-log");
 
@@ -61,7 +67,7 @@ const store = new Store(); // ✅ Safe way
 const isDev = !app.isPackaged;
 
 // Initialize reloader ONLY in dev mode and only ONCE
-if (isDev) {
+if (isDev && process.env.ULLAL_DISABLE_RELOADER !== "1") {
   try {
     require("electron-reloader")(module, {
       ignore: ["node_modules", "src"],
@@ -78,8 +84,8 @@ function createWindow() {
   win = new BrowserWindow({
     width,
     height,
-    title: "E-Jamaat",
-    icon: path.join(__dirname, "assets", "icon.png"),
+    title: "Ullal Updates",
+    icon: path.join(__dirname, "public", "logo_square.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       nodeIntegration: false,
@@ -146,6 +152,7 @@ function createApplicationMenu() {
 
 // 🟢 App Ready
 app.whenReady().then(() => {
+  if (process.platform === "darwin") app.dock?.setIcon(path.join(__dirname, "public", "logo_mac.png"));
   createWindow();
   createApplicationMenu();
 
@@ -634,7 +641,9 @@ ipcMain.handle("get-token", () => {
 });
 // Clear token
 ipcMain.handle("clear-token", () => {
-  return store.clear("token");
+  store.delete("token");
+  store.delete("cached_admin");
+  return true;
 });
 
 // Add these handlers after your existing ipcMain handlers

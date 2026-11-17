@@ -1,4 +1,8 @@
-import { loadStartupData, withStartupTimeout } from "../lib/clientStartup";
+import { loadStartupData, refreshRequiredData, withStartupTimeout } from "../lib/clientStartup";
+import { refreshDesktopDataset, createDataRefreshSignal, runPendingRefresh } from "../lib/startupRefresh";
+import { apiFetch } from "../lib/apiClient";
+import { createBrowserBootstrapLoader, loadBrowserAdmin } from "../lib/browserBootstrap";
+import { clearClientSession } from "../lib/clientSession";
 import React, {
   createContext,
   useContext,
@@ -25,6 +29,37 @@ export const AuthProvider = ({ children }) => {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [toastMessage, setShowToastMessage] = useState("");
   const [showToast, setShowToast] = useState(false);
+  const browserLoader = useRef(null);
+  const profileRevision = useRef(0);
+  if (!browserLoader.current) browserLoader.current = createBrowserBootstrapLoader(apiFetch);
+  const clearBrowserSession = token => {
+    if (localStorage.getItem("Token") !== token) return;
+    localStorage.removeItem("Token");
+    localStorage.removeItem("admin");
+    setAdmin(null);
+    setAllFamily(null);
+    setAllKariyas(null);
+    setAllMohalla(null);
+    setPopulation(null);
+    setIsLoggedIn(false);
+  };
+
+  const logout = async () => clearClientSession({
+    storage: localStorage,
+    ipcRenderer: window.ipcRenderer,
+    clearState: () => {
+      profileRevision.current++;
+      browserLoader.current = createBrowserBootstrapLoader(apiFetch);
+      setAdmin(null);
+      setAllFamily(null);
+      setAllKariyas(null);
+      setAllMohalla(null);
+      setPopulation(null);
+      setIsLoggedIn(false);
+      setSyncing(false);
+      setShowToast(false);
+    },
+  });
 
   useEffect(() => {
     function updateOnlineStatus() {
@@ -65,6 +100,11 @@ export const AuthProvider = ({ children }) => {
         if (appFolder) setfolderPath(appFolder);
         const token = await window.ipcRenderer.invoke("get-token");
         const response = await window.ipcRenderer.invoke("getAdmin", token);
+        if (response?.unauthorized) {
+          await window.ipcRenderer.invoke("clear-token");
+          localStorage.removeItem("Token"); localStorage.removeItem("admin");
+          setAdmin(null); setIsLoggedIn(false); return;
+        }
         let adminDetail = response?.admin;
         if (adminDetail) {
           localStorage.setItem("admin", JSON.stringify(adminDetail));
@@ -83,9 +123,20 @@ export const AuthProvider = ({ children }) => {
         }
       }
     } else {
-      const stored = localStorage.getItem("admin");
-      if (stored) {
-        try { setAdmin(JSON.parse(stored)); } catch (e) {}
+      const token = localStorage.getItem("Token");
+      const revision = ++profileRevision.current;
+      if (!token) { clearBrowserSession(token); return; }
+      try {
+        const profile = await withStartupTimeout(() => loadBrowserAdmin(apiFetch), 15000);
+        if (profileRevision.current !== revision || localStorage.getItem("Token") !== token) return;
+        localStorage.setItem("admin", JSON.stringify(profile));
+        setAdmin(profile);
+      } catch (error) {
+        if (profileRevision.current !== revision || localStorage.getItem("Token") !== token) return;
+        setAdmin(null);
+        if (error.unauthorized) clearBrowserSession(token);
+        setShowToastMessage(error.message || "Could not verify your account. Please retry.");
+        setShowToast(true);
       }
     }
   };
@@ -106,7 +157,10 @@ export const AuthProvider = ({ children }) => {
   const [isLoadingMohalla, setIsLoadingMohalla] = useState(true);
   const [isLoadingPopulation, setIsLoadingPopulation] = useState(true);
   const [syncing, setSyncing] = useState(true);
-  const [addedNew, setAddedNew] = useState(false);
+  const [newDataRevision,setNewDataRevision] = useState(0);
+  const dataRefreshSignal = useRef(null);
+  if (!dataRefreshSignal.current) dataRefreshSignal.current=createDataRefreshSignal(setNewDataRevision);
+  const setAddedNew = change => dataRefreshSignal.current.mark(change);
   const [isFileExist, setIsFileExist] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [dbConnected, setDbConnected] = useState(false);
@@ -155,37 +209,33 @@ export const AuthProvider = ({ children }) => {
     try {
       let data = null;
       if (!window.ipcRenderer) {
-        // Fallback for browser mode: fetch from local backend HTTP server if needed
+        const token = localStorage.getItem("Token");
         try {
-          const apiEndpointMap = {
-            getallfamily: "/api/user/families",
-            getkariyas: "/api/user/kariyas",
-            getmohallas: "/api/user/mohallas",
-            getallmember: "/api/user/members",
-          };
-          const endpoint = apiEndpointMap[apiMethod];
-          if (endpoint) {
-            const res = await fetch(`http://localhost:5002${endpoint}`).then((r) => r.json()).catch(() => null);
-            data = res?.data || res?.families || res?.mohallas || res?.kariyas || res?.members || null;
-          }
-        } catch (e) {
-          data = null;
+          const datasets = await withStartupTimeout(() => browserLoader.current.load(token), 60000);
+          if (localStorage.getItem("Token") !== token) return;
+          if (!Object.hasOwn(datasets, apiMethod)) throw new Error("This dataset is unavailable in the browser.");
+          data = datasets[apiMethod];
+        } catch (error) {
+          if (localStorage.getItem("Token") !== token) return;
+          if (error.unauthorized) clearBrowserSession(token);
+          setShowToastMessage(error.message || "Could not load household data. Please retry.");
+          setShowToast(true);
+          throw error;
         }
+      } else if (!isFileExist && fromLocal) {
+        data=await loadStoredData(key);
       } else {
-        data =
-          !isFileExist && fromLocal
-            ? await loadStoredData(key)
-            : await withStartupTimeout(() => window.ipcRenderer.invoke(apiMethod), 60000).then((response) => {
-                if (response?.success) {
-                  saveToFile(key, response[Object.keys(response)[2]]);
-                  return response[Object.keys(response)[2]];
-                }
-                return null;
-              });
+        await refreshDesktopDataset(apiMethod,
+          method => withStartupTimeout(() => window.ipcRenderer.invoke(method),60000),
+          setState,
+          value => saveToFile(key,value),
+        );
+        return;
       }
       setState(data);
     } catch (error) {
       console.error(`Error loading ${key}:`, error);
+      throw error;
     } finally {
       if (typeof setLoadingState === "function") setLoadingState(false);
     }
@@ -198,9 +248,16 @@ export const AuthProvider = ({ children }) => {
     }
     if (!window.ipcRenderer) {
       setSyncing(true);
-      await loadFreshData();
-      setSyncing(false);
-      return;
+      try {
+        await loadFreshData();
+        return true;
+      } catch (error) {
+        setShowToastMessage(error.message || 'Could not refresh records. Please retry.');
+        setShowToast(true);
+        return false;
+      } finally {
+        setSyncing(false);
+      }
     }
 
     try {
@@ -210,6 +267,8 @@ export const AuthProvider = ({ children }) => {
           await loadFreshData();
         } catch (error) {
           console.error("Error loading fresh data:", error);
+          setShowToastMessage(error.message || 'Could not refresh records. Please retry.');
+          setShowToast(true);
         } finally {
           setSyncing(false);
         }
@@ -234,7 +293,7 @@ export const AuthProvider = ({ children }) => {
       { key: "mohallaDetail", apiMethod: "getmohallas", setter: setAllMohalla },
       { key: "Population", apiMethod: "getallmember", setter: setPopulation },
     ];
-    await loadStartupData(keys, ({ key, apiMethod, setter }) =>
+    await refreshRequiredData(keys, ({ key, apiMethod, setter }) =>
       loadData(key, apiMethod, setter, () => {}, false)
     );
   };
@@ -260,19 +319,29 @@ export const AuthProvider = ({ children }) => {
 
   // Function to load one file locally or from server if missing locally
   const loadFile = async (fileName, apiEndpoint, setData, setLoading) => {
-    const files = await checkLocalFiles([fileName + ".json"]);
-    const fileExists = files.some(
-      (file) => file.fileName === fileName + ".json" && file.exists
-    );
-    if (fileExists) {
-      const localData = await loadStoredData(fileName);
-      setData(localData);
-    } else {
-      await loadData(fileName, apiEndpoint, setData, setLoading);
+    setLoading?.(true);
+    try {
+      const files = await checkLocalFiles([fileName + ".json"]);
+      const fileExists = files.some(file => file.fileName === fileName + ".json" && file.exists);
+      if (fileExists) {
+        const localData = await loadStoredData(fileName);
+        setData(localData);
+      } else {
+        await loadData(fileName, apiEndpoint, setData, setLoading);
+      }
+    } finally {
+      setLoading?.(false);
     }
   };
   // Load all files locally without network calls (for offline)
   const loadAllLocalData = async () => {
+    if (!window.ipcRenderer) {
+      // Browser caches are not scoped to a verified household/committee session.
+      setAllFamily(null); setAllKariyas(null); setAllMohalla(null); setPopulation(null);
+      setShowToastMessage("Reconnect to load your current Jamaat records.");
+      setShowToast(true);
+      return;
+    }
     const localFamilyDetail = await loadStoredData("familyDetail");
     setAllFamily(localFamilyDetail);
     const localKariyaDetail = await loadStoredData("kariyaDetail");
@@ -286,24 +355,18 @@ export const AuthProvider = ({ children }) => {
     const initializeSync = async () => {
       try {
       if (isOnline && dbConnected && isLoggedIn) {
-        if (addedNew) {
-          console.log("New data added, fetching fresh data...");
-          setSyncing(true);
-          await loadFreshData();
-          setSyncing(false);
-
-          return;
-        }
-        const filesExist = await checkLocalFiles(["local-insert.json"]);
-        if (
-          filesExist.some(
-            (file) => file.fileName === "local-insert.json" && file.exists
-          )
-        ) {
-          console.log("local-insert.json found, starting sync...");
-          setSyncing(true);
-          await SyncData();
-        } else {
+        const signal=dataRefreshSignal.current.snapshot();
+        const filesExist=await checkLocalFiles(['local-insert.json']);
+        const handled=await runPendingRefresh({
+          hasQueuedChanges:filesExist.some(file => file.fileName === 'local-insert.json' && file.exists),
+          signal,
+          syncQueued:() => SyncData(),
+          refresh:() => loadFreshData(),
+          acknowledge:revision => dataRefreshSignal.current.acknowledge(revision),
+          setSyncing,
+        });
+        if (handled) return;
+        {
           const requiredFiles = [
             {
               fileName: "familyDetail",
@@ -340,6 +403,9 @@ export const AuthProvider = ({ children }) => {
             await loadStartupData(requiredFiles, f =>
               loadFile(f.fileName, f.api, f.setter, f.loadingSetter)
             );
+            // Refresh cached desktop data so new mobile submissions appear.
+            setSyncing(true);
+            await loadFreshData();
           } else {
             setSyncing(true);
             console.log("Files missing locally, fetching fresh data...");
@@ -361,7 +427,7 @@ export const AuthProvider = ({ children }) => {
       }
     };
     initializeSync();
-  }, [isOnline, dbConnected, isFileExist, addedNew, retry, isLoggedIn]);
+  }, [isOnline, dbConnected, isFileExist, newDataRevision, retry, isLoggedIn]);
 
   useEffect(() => {
     // Handle the syncing state based on file existence
@@ -488,6 +554,7 @@ export const AuthProvider = ({ children }) => {
         toastMessage,
         SyncData,
         loadFreshData,
+        logout,
         deleteAllData,
         deleteAllImages,
         getStorageStats,

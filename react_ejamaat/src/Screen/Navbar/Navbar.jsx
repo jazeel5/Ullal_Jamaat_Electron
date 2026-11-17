@@ -1,3 +1,4 @@
+import { apiFetch as fetch } from "../../lib/apiClient";
 import React, { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
@@ -335,6 +336,7 @@ export default function NavBar() {
     deleteAllImages,
     getStorageStats,
     isOnline,
+    logout,
   } = useGlobalContext();
 
   const navigate = useNavigate();
@@ -361,7 +363,7 @@ export default function NavBar() {
         if (aidData && aidData.success) {
           setPendingAidCount(aidData.count || 0);
         }
-      } catch (e) {
+      } catch {
         // Silently ignore if server offline
       }
     };
@@ -376,8 +378,9 @@ export default function NavBar() {
 
   const handleNavigate = async (route) => {
     if (route === "logout") {
-      await window.ipcRenderer?.invoke("clear-token");
-      navigate("/");
+      const result = await logout();
+      if (!result.success) console.warn(result.message);
+      navigate("/", { replace: true });
     } else {
       navigate(`/${route}`);
     }
@@ -408,6 +411,12 @@ export default function NavBar() {
       path: "/announcements",
       label: "Announcements",
       icon: Megaphone,
+    },
+    {
+      path: "/update-requests",
+      label: "Requests",
+      icon: Bell,
+      badge: pendingUpdateCount,
     },
     {
       path: "/marriage-aid-requests",
@@ -458,14 +467,14 @@ export default function NavBar() {
 
   return (
     <>
-      <nav className="sticky top-0 z-50 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
-        <div className="flex h-16 items-center justify-between px-4 w-full">
+      <nav className="sticky top-0 z-40 border-b border-border/80 bg-card/95 backdrop-blur-xl">
+        <div className="client-nav">
           {/* Left Section - Logo & Navigation */}
-          <div className="flex items-center gap-6 min-w-0">
+          <div className="contents">
             {/* Logo */}
             <Logo />
             {/* Navigation Buttons */}
-            <div className="flex items-center gap-1 overflow-x-auto py-1">
+            <div className="client-nav-tabs" aria-label="Main navigation">
               {navButtons.map((btn) => {
                 const Icon = btn.icon;
                 const isActive = location.pathname === btn.path;
@@ -475,7 +484,8 @@ export default function NavBar() {
                     key={btn.path}
                     variant={isActive ? "default" : "ghost"}
                     onClick={() => handleNavigate(btn.path.slice(1))}
-                    className={cn("gap-1.5 whitespace-nowrap px-3 text-xs md:text-sm relative", isActive && "shadow-sm")}
+                    aria-current={isActive ? "page" : undefined}
+                    className={cn("relative gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs xl:text-sm", isActive && "shadow-sm")}
                   >
                     <Icon className="h-4 w-4" />
                     <span>{btn.label}</span>
@@ -491,7 +501,7 @@ export default function NavBar() {
           </div>
 
           {/* Right Section - Actions */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="client-nav-actions">
             <AppUpdateButton />
             {/* Sync Status/Button */}
             {isOnline && (
@@ -516,26 +526,10 @@ export default function NavBar() {
               </>
             )}
 
-            {/* Notification Bell for Update Requests */}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => navigate("/update-requests")}
-              className="relative"
-              title="Profile Update Requests Notification"
-            >
-              <Bell className="h-5 w-5 text-foreground" />
-              {pendingUpdateCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white shadow animate-pulse">
-                  {pendingUpdateCount}
-                </span>
-              )}
-            </Button>
-
             {/* Settings Dropdown */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon">
+                <Button variant="ghost" size="icon" aria-label="Settings">
                   <Settings className="h-5 w-5" />
                 </Button>
               </DropdownMenuTrigger>
@@ -591,6 +585,7 @@ export default function NavBar() {
               variant="ghost"
               size="icon"
               onClick={() => setDrawerOpen(true)}
+              aria-label="Open account settings"
               className="rounded-full"
             >
               <Avatar className="h-8 w-8">

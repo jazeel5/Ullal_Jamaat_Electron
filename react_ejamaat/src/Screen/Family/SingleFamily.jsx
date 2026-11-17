@@ -76,14 +76,14 @@ function ImageDialog({ open, onOpenChange, selectedImage, title }) {
 // ============ Loading Skeleton ============
 function SingleFamilySkeleton() {
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)]">
+    <div className="directory-page">
       <div className="border-b bg-background px-4 py-6 flex-shrink-0">
         <Skeleton className="h-6 w-64 mb-4" />
         <Skeleton className="h-8 w-80 mb-2" />
         <Skeleton className="h-4 w-40" />
       </div>
       <div className="flex-1 overflow-auto p-4">
-        <div className="max-w-7xl mx-auto space-y-6">
+        <div className="w-full min-w-0 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="space-y-4">
               {[...Array(3)].map((_, i) => (
@@ -251,7 +251,7 @@ export default function SingleFamily() {
   const hasRationCardDoc = basicDetail?.rationCardDoc;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)]">
+    <div className="directory-page">
       {/* Header */}
       <div className="border-b bg-background px-4 py-6 flex-shrink-0">
         {/* Breadcrumb */}
@@ -294,7 +294,7 @@ export default function SingleFamily() {
 
       {/* Content - Scrollable */}
       <div className="flex-1 overflow-auto p-4">
-        <div className="max-w-7xl mx-auto space-y-6">
+        <div className="w-full min-w-0 space-y-6">
           {/* Main Info Layout */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* LEFT SIDE - Owner & Contact Details */}

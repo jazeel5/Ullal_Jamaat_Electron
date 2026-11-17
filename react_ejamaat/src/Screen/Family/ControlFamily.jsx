@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
-import axios from "axios";
+import React, { useEffect, useRef, useState } from "react";
+import { apiFetch } from '../../lib/apiClient';
+import { prepareHouseholdSubmission, validateHouseholdDraft, emptyHouseholdMember, emptyHouseholdDraft, householdDocumentError, savedHouseholdRecord, assertHouseholdSaved, createOfflineHouseholdId, householdApiRequest, saveHouseholdCacheFiles } from '../../lib/clientHouseholdForm';
 import { useNavigate, useParams } from "react-router-dom";
 import { useGlobalContext } from "../AuthContext";
 
@@ -39,56 +40,29 @@ export default function ControlFamily() {
     setAllMohalla,
     setAllFamily,
     setPopulation,
+    isLoading: contextLoading,
+    loadFreshData,
   } = useGlobalContext();
 
   let nav = useNavigate();
   let { family_id } = useParams();
 
-  const [userData, setUserData] = useState({
-    form_no: "",
-    kariya_id: "",
-    mohalla_id: "",
-    doorNumber: "",
-    houseOwnerName: "",
-    fatherOrHusbandName: "",
-    houseAddress: "",
-    mobileNumber: "",
-    houseOwnership: "",
-    agreementExpDate: "",
-    totalYearsOfResidence: "",
-    rationCard: "",
-    waterSupply: "",
-    electricity: "",
-    washroom: "",
-    rationCardDoc: "",
-    members: [
-      {
-        fullName: "",
-        gender: "",
-        relationToOwner: "Family Head",
-        religiousEducationLevel: "",
-        academicEducationLevel: "",
-        educationSpecialization: "",
-        dateOfBirth: "",
-        sayyedOrMalabari: "",
-        religiousPrinciple: "",
-        occupation: "",
-        annualIncome: "",
-        voterId: "",
-        voterListName: "",
-        aadhaarCard: "",
-        maritalStatus: "",
-        disablity: "",
-        disablityStatus: "",
-        aadhaarCardDoc: "",
-      },
-    ],
-  });
+  const [userData,setUserData] = useState(emptyHouseholdDraft);
 
   const [kariya, setKariya] = useState(allkariyas || []);
   const [mohalla, setMohalla] = useState([]);
   const [mobileNumberError, setMobileNumberError] = useState("");
-  const [matchingFamily, setMatchingFamily] = useState(null);
+  const hydratedFamily = useRef(null);
+  const [hydratedFamilyId,setHydratedFamilyId] = useState(null);
+  const submitInFlight = useRef(false);
+  const offlineHouseholdId = useRef(null);
+  const [step,setStep] = useState(0);
+  const [memberPage,setMemberPage] = useState(0);
+  const [memberSection,setMemberSection] = useState(0);
+  const [reviewPage,setReviewPage] = useState(1);
+  const [retryingFamily,setRetryingFamily] = useState(false);
+  const [offlineSaved,setOfflineSaved] = useState(false);
+  const persistedOffline = useRef(false);
   const [response, setResponse] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -96,13 +70,19 @@ export default function ControlFamily() {
 
   // ✅ LOAD FAMILY DATA FOR EDITING
   useEffect(() => {
-    if (!family_id) return;
+    if (!family_id) {
+      if (hydratedFamily.current) {
+        hydratedFamily.current=null; setHydratedFamilyId(null); setUserData(emptyHouseholdDraft());
+        offlineHouseholdId.current=null; persistedOffline.current=false; setOfflineSaved(false);
+        setStep(0); setMemberPage(0); setMemberSection(0); setError('');
+      }
+      return;
+    }
+    if (hydratedFamily.current === family_id) return;
 
     const found = allfamily?.find(
-      (family) => family._id.toString() === family_id.toString()
+      (family) => String(family?._id || family?.familyData?._id || '') === String(family_id)
     );
-
-    setMatchingFamily(found);
 
     if (found) {
       const kariyaId = found?.familyData?.kariya_id;
@@ -121,19 +101,23 @@ export default function ControlFamily() {
 
       // Fix member _id if it's an array
       const fixedMembers =
-        found?.members?.map((member) => ({
+        (found?.members || found?.member || []).map((member,index) => ({
           ...member,
+          relationToOwner: member.relationToOwner || (index === 0 ? 'Family Head' : ''),
           _id: Array.isArray(member._id) ? member._id[0] : member._id,
-        })) || [];
+        }));
 
       let familyDetail = {
+        ...emptyHouseholdDraft(),
         ...(found?.familyData || {}),
-        _id: found?.familyData?._id,
+        _id: found?.familyData?._id || found?._id,
         kariya_id: kariyaId,
         mohalla_id: mohallaId,
         members: fixedMembers,
       };
 
+      hydratedFamily.current = family_id;
+      setHydratedFamilyId(family_id);
       setUserData(familyDetail);
     }
   }, [family_id, allmohalla, allfamily]);
@@ -163,80 +147,42 @@ export default function ControlFamily() {
     setUserData({ ...userData, members: updatedMembers });
   };
 
-  const handleMemberChangeAadhaarCard = (index, e) => {
-    const fileInput = e.target;
-    const file = e.target.files[0];
-
-    if (file) {
-      const validImageTypes = [
-        "image/jpeg",
-        "image/png",
-        "application/pdf",
-      ];
-
-      if (!validImageTypes.includes(file.type)) {
-        alert("Please upload a valid image file (JPG, JPEG, PNG or PDF).");
-        fileInput.value = "";
-        return;
-      }
-
-      const updatedMembers = [...userData.members];
-      updatedMembers[index] = {
-        ...updatedMembers[index],
-        [e.target.name]: file,
-      };
-      setUserData({ ...userData, members: updatedMembers });
-    }
+  const handleMemberChangeAadhaarCard = (index,event) => {
+    const file=event.target.files?.[0]; if (!file) return;
+    const issue=householdDocumentError(file);
+    if (issue) { setError(issue); event.target.value=''; return; }
+    const name=event.target.name;
+    setError(''); setUserData(previous => ({...previous,members:previous.members.map((member,memberIndex) => memberIndex === index ? {...member,[name]:file} : member)}));
   };
 
   const addMember = () => {
-    setUserData({
-      ...userData,
-      members: [
-        ...userData.members,
-        {
-          fullName: "",
-          gender: "",
-          relationToOwner: "",
-          religiousEducationLevel: "",
-          academicEducationLevel: "",
-          educationSpecialization: "",
-          dateOfBirth: "",
-          sayyedOrMalabari: "",
-          religiousPrinciple: "",
-          occupation: "",
-          annualIncome: "",
-          voterId: "",
-          voterListName: "",
-          aadhaarCard: "",
-          maritalStatus: "",
-          disablity: "",
-          disablityStatus: "",
-          aadhaarCardDoc: "",
-        },
-      ],
-    });
+    if (loading) return;
+    const count=userData.members.length;
+    setUserData(previous => ({...previous,members:[...previous.members,emptyHouseholdMember(count === 0 ? 'Family Head' : '')]}));
+    setMemberPage(count); setMemberSection(0); setError('');
   };
-
-  const removeMember = (index) => {
-    const updatedMembers = userData.members.filter((_, i) => i !== index);
-    setUserData({ ...userData, members: updatedMembers });
+  const removeMember = index => {
+    if (loading || userData.members.length <= 1 || index === 0) return;
+    setUserData(previous => ({...previous,members:previous.members.filter((_,position) => position !== index)}));
+    setMemberPage(Math.max(0,index-1)); setError('');
   };
 
   // ✅ ALL HELPER FUNCTIONS
   const mapUploadedFilesToData = (uploadedFileDetails, userData) => {
     const updatedUserData = {
       ...userData,
-      members: [...userData.members],
+      members: userData.members.map(member => ({...member})),
     };
 
-    uploadedFileDetails.forEach(({ identifier, url }) => {
+    uploadedFileDetails.forEach(({ identifier, url, publicId }) => {
       if (identifier === "rationCardDoc") {
         updatedUserData.rationCardDoc = url;
+        updatedUserData.rationCardPublicId = publicId || updatedUserData.rationCardPublicId;
       } else if (identifier.startsWith("member_")) {
         const index = +identifier.split("_")[1];
         if (updatedUserData.members[index]) {
           updatedUserData.members[index].aadhaarCardDoc = url;
+          updatedUserData.members[index].aadhaarCardPublicId = publicId || updatedUserData.members[index].aadhaarCardPublicId;
         }
       }
     });
@@ -244,17 +190,9 @@ export default function ControlFamily() {
     return updatedUserData;
   };
 
-  const saveToFile = async (fileNames, data) => {
-    try {
-      for (let i = 0; i < fileNames.length; i++) {
-        await ipcRenderer.invoke("save-json", {
-          fileName: fileNames[i],
-          data: data[i],
-        });
-      }
-    } catch (err) {
-      console.error("Error saving JSON:", err);
-    }
+  const saveToFile = async (fileNames,data) => {
+    try { return await saveHouseholdCacheFiles(ipcRenderer.invoke.bind(ipcRenderer),fileNames,data); }
+    catch { return false; }
   };
 
   function combineAndGroupCounts(existingCounts = [], newValue, key) {
@@ -360,18 +298,11 @@ export default function ControlFamily() {
       const reader = new FileReader();
 
       reader.onload = async () => {
-        const arrayBuffer = reader.result;
-
-        const result = await window.ipcRenderer.invoke("save-file-buffer", {
-          fileName: `${prefix}_${Date.now()}_${file.name}`,
-          buffer: arrayBuffer,
-        });
-
-        if (result.success) {
+        try {
+          const result = await ipcRenderer.invoke('save-file-buffer',{fileName:`${prefix}_${Date.now()}_${file.name}`,buffer:reader.result});
+          if (!result?.success || !result.savedPath) throw new Error(result?.error || 'Could not save the selected document offline.');
           resolve(result.savedPath);
-        } else {
-          reject(result.error);
-        }
+        } catch (error) { reject(error); }
       };
 
       reader.onerror = (error) => reject(error);
@@ -399,43 +330,76 @@ export default function ControlFamily() {
 
       const data = await response.json();
 
-      return {
-        url: data.secure_url,
-        identifier,
-      };
+      if (typeof data.secure_url !== 'string' || !data.secure_url.startsWith('https://')) throw new Error('The document upload did not return a valid URL.');
+      return {url:data.secure_url,publicId:data.public_id,identifier};
     } catch (error) {
       console.error("Error uploading file:", error);
       throw error;
     }
   };
 
+  const showValidationError = issue => {
+    setError(issue.message); setStep(issue.step);
+    if (issue.memberIndex != null) {
+      setMemberPage(issue.memberIndex);
+      setMemberSection(['annualIncome','occupation','religiousPrinciple'].includes(issue.field) ? 1 : 0);
+    }
+  };
+  const persistOnlineHousehold = async data => {
+    if (ipcRenderer?.invoke) return assertHouseholdSaved(await ipcRenderer.invoke('addorupdatefamily',data));
+    const request=householdApiRequest(data,family_id);
+    const response=await apiFetch(request.route,{method:request.method,body:JSON.stringify(request.body)});
+    const result=await response.json();
+    if (!response.ok) throw new Error(result?.message || 'Could not save the household.');
+    return assertHouseholdSaved(result);
+  };
+
   // ✅ MAIN SUBMIT HANDLER
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitInFlight.current) return;
+    if (offlineSaved) { nav('/family'); return; }
+    const issue=validateHouseholdDraft(userData,{step:step < 2 ? step : 'all'});
+    if (issue) { showValidationError(issue); return; }
+    if (step < 2) {
+      if (step === 0 && userData.members?.[0] && !userData.members[0].fullName) setUserData(previous => ({...previous,members:previous.members.map((member,index) => index === 0 ? {...member,fullName:previous.houseOwnerName} : member)}));
+      setError(''); setStep(value => value + 1); setReviewPage(1); return;
+    }
+    for (const document of [userData.rationCardDoc,...userData.members.map(member => member.aadhaarCardDoc)]) {
+      const documentIssue=householdDocumentError(document);
+      if (documentIssue) { setError(documentIssue); return; }
+    }
+    if (!isOnline && !ipcRenderer?.invoke) { setError('Open the desktop app to save a household offline, or reconnect and retry.'); return; }
+    submitInFlight.current=true;
+    const submissionData=prepareHouseholdSubmission(userData);
     setLoading(true);
     setResponse("");
     setError("");
 
     try {
+      if (!isOnline && !submissionData._id) {
+        offlineHouseholdId.current ||= createOfflineHouseholdId();
+        submissionData._id=offlineHouseholdId.current;
+      }
       if (!isOnline) {
         // OFFLINE MODE
         if (family_id) {
           // UPDATE FAMILY
-          if (userData.rationCardDoc instanceof File) {
+          if (submissionData.rationCardDoc instanceof File) {
             try {
               const savedPath = await saveFileLocally(
-                userData.rationCardDoc,
+                submissionData.rationCardDoc,
                 "rationCardDoc"
               );
-              userData.rationCardDoc = savedPath;
+              submissionData.rationCardDoc = savedPath;
             } catch (err) {
-              console.error("Failed to save Ration Card:", err);
+              throw new Error(err?.message || 'Could not save the ration document offline.');
             }
           }
 
-          if (Array.isArray(userData.members)) {
+          if (Array.isArray(submissionData.members)) {
             const updatedMembers = await Promise.all(
-              userData.members.map(async (member, index) => {
+              submissionData.members.map(async (member, index) => {
                 if (member.aadhaarCardDoc instanceof File) {
                   try {
                     const savedPath = await saveFileLocally(
@@ -448,36 +412,39 @@ export default function ControlFamily() {
                       `Failed to save Aadhaar for member ${index + 1}:`,
                       err
                     );
-                    return member;
+                    throw new Error(err?.message || `Could not save Aadhaar for member ${index + 1}.`);
                   }
                 }
                 return member;
               })
             );
-            userData.members = updatedMembers;
+            submissionData.members = updatedMembers;
           }
 
           try {
             const uploadRes = await ipcRenderer.invoke("local-save-json", {
               fileName: "local-insert",
-              data: userData,
+              data: submissionData,
             });
 
-            if (uploadRes) {
+            const savedRecord=savedHouseholdRecord(uploadRes,submissionData._id);
+            persistedOffline.current=true; setOfflineSaved(true);
+            setResponse('Household saved on this desktop and queued for synchronization.');
+            if (savedRecord) {
               const mohallaDetail = allmohalla?.mohallaData?.find(
-                (item) => item?._id == userData?.mohalla_id
+                (item) => item?._id == submissionData?.mohalla_id
               );
               const mohallaName = mohallaDetail?.mohallaName;
               const kariyaName = mohallaDetail?.kariyaDetails?.kariyaName;
               const kariya_id = mohallaDetail?.kariyaDetails?._id;
 
               const FullData = {
-                ...userData,
-                _id: uploadRes.updatedData[0]._id,
+                ...submissionData,
+                _id: savedRecord._id,
                 mohallaDetail: [mohallaName],
               };
 
-              const memberData = userData.members;
+              const memberData = submissionData.members;
 
               const newPopulation = {
                 _id: FullData?._id,
@@ -612,7 +579,7 @@ export default function ControlFamily() {
                 totalMembersCount:
                   (TotalCount?.totalMembersCount || 0) +
                   (memberData?.length || 0) -
-                  (userData?.members?.length || 0),
+                  (submissionData?.members?.length || 0),
               };
 
               let AllMohalla = allmohalla?.mohallaData;
@@ -643,7 +610,7 @@ export default function ControlFamily() {
                   "electricity"
                 ),
                 familyCount: selectedMohalla?.familyCount,
-                familyDetail: userData,
+                familyDetail: submissionData,
                 generalEducationCount: combineAndGroup(
                   academicEducationCounts,
                   selectedMohalla?.generalEducationCount,
@@ -699,7 +666,7 @@ export default function ControlFamily() {
                   const populationCount =
                     (item?.populationCount || 0) +
                     (memberData?.length || 0) -
-                    (userData?.members?.length || 0);
+                    (submissionData?.members?.length || 0);
                   return {
                     ...item,
                     populationCount: populationCount,
@@ -725,33 +692,32 @@ export default function ControlFamily() {
                 updatedKariyas,
               ];
 
-              saveToFile(requiredFiles, data);
+              const cacheSaved=await saveToFile(requiredFiles,data);
+              if (!cacheSaved) { setError('The household is saved offline, but cached summaries could not refresh. The saved record remains queued for synchronization.'); return; }
               setResponse("Family updated successfully!");
-              setLoading(false);
               nav("/family");
             }
           } catch (error) {
             console.error("Error during update:", error);
-            setError("Failed to update family. Please try again.");
-            setLoading(false);
+            setError(persistedOffline.current ? 'The household is saved offline, but cached summaries could not refresh. The saved record remains queued for synchronization.' : error?.message || 'Could not update the household. Please retry.');
           }
         } else {
           // INSERT NEW FAMILY (OFFLINE)
-          if (userData.rationCardDoc instanceof File) {
+          if (submissionData.rationCardDoc instanceof File) {
             try {
               const savedPath = await saveFileLocally(
-                userData.rationCardDoc,
+                submissionData.rationCardDoc,
                 "rationCardDoc"
               );
-              userData.rationCardDoc = savedPath;
+              submissionData.rationCardDoc = savedPath;
             } catch (err) {
-              console.error("Failed to save Ration Card:", err);
+              throw new Error(err?.message || 'Could not save the ration document offline.');
             }
           }
 
-          if (userData.members && Array.isArray(userData.members)) {
+          if (submissionData.members && Array.isArray(submissionData.members)) {
             const updatedMembers = await Promise.all(
-              userData.members.map(async (member, index) => {
+              submissionData.members.map(async (member, index) => {
                 if (member.aadhaarCardDoc instanceof File) {
                   try {
                     const savedPath = await saveFileLocally(
@@ -764,28 +730,31 @@ export default function ControlFamily() {
                       `Failed to save Aadhaar for member ${index + 1}:`,
                       err
                     );
-                    return member;
+                    throw new Error(err?.message || `Could not save Aadhaar for member ${index + 1}.`);
                   }
                 }
                 return member;
               })
             );
-            userData.members = updatedMembers;
+            submissionData.members = updatedMembers;
           }
 
           try {
             const uploadRes = await ipcRenderer.invoke("local-save-json", {
               fileName: "local-insert",
-              data: userData,
+              data: submissionData,
             });
 
-            if (uploadRes) {
+            const savedRecord=savedHouseholdRecord(uploadRes,submissionData._id);
+            persistedOffline.current=true; setOfflineSaved(true);
+            setResponse('Household saved on this desktop and queued for synchronization.');
+            if (savedRecord) {
               let FullData = {
-                ...userData,
-                _id: uploadRes.updatedData[0]?._id,
+                ...submissionData,
+                _id: savedRecord._id,
               };
               delete FullData?.members;
-              let memberData = userData.members;
+              let memberData = submissionData.members;
 
               let newPopulation = {
                 _id: FullData?._id,
@@ -957,7 +926,7 @@ export default function ControlFamily() {
                   "electricity"
                 ),
                 familyCount: (selectedMohalla?.familyCount || 0) + 1,
-                familyDetail: userData,
+                familyDetail: submissionData,
                 generalEducationCount: combineAndGroup(
                   academicEducationCounts,
                   selectedMohalla?.generalEducationCount || [],
@@ -1040,15 +1009,14 @@ export default function ControlFamily() {
                 updatedKariyas,
               ];
 
-              saveToFile(requiredFiles, data);
+              const cacheSaved=await saveToFile(requiredFiles,data);
+              if (!cacheSaved) { setError('The household is saved offline, but cached summaries could not refresh. The saved record remains queued for synchronization.'); return; }
               setResponse("Family added successfully!");
-              setLoading(false);
               nav("/family");
             }
           } catch (error) {
             console.error("Error during insert:", error);
-            setError("Failed to insert family. Please try again.");
-            setLoading(false);
+            setError(persistedOffline.current ? 'The household is saved offline, but cached summaries could not refresh. The saved record remains queued for synchronization.' : error?.message || 'Could not register the household. Please retry.');
           }
         }
       } else {
@@ -1058,20 +1026,19 @@ export default function ControlFamily() {
           const fileUploadPromises = [];
 
           if (
-            userData.rationCardDoc &&
-            typeof userData.rationCardDoc !== "string"
+            submissionData.rationCardDoc &&
+            typeof submissionData.rationCardDoc !== "string"
           ) {
             fileUploadPromises.push(
-              uploadFileToCloudinary(userData.rationCardDoc, "rationCardDoc")
+              uploadFileToCloudinary(submissionData.rationCardDoc, "rationCardDoc")
             );
           }
 
-          if (userData.members && Array.isArray(userData.members)) {
-            userData.members.forEach((member, index) => {
+          if (submissionData.members && Array.isArray(submissionData.members)) {
+            submissionData.members.forEach((member, index) => {
               if (
                 member.aadhaarCardDoc &&
-                (typeof member.aadhaarCardDoc !== "string" ||
-                  !member.aadhaarCardDoc.startsWith("http"))
+                typeof member.aadhaarCardDoc !== 'string'
               ) {
                 fileUploadPromises.push(
                   uploadFileToCloudinary(
@@ -1088,67 +1055,61 @@ export default function ControlFamily() {
 
             let fileIndex = 0;
             if (
-              userData.rationCardDoc &&
-              typeof userData.rationCardDoc !== "string"
+              submissionData.rationCardDoc &&
+              typeof submissionData.rationCardDoc !== "string"
             ) {
-              userData.rationCardDoc = uploadedFileDetails[fileIndex]?.url;
+              submissionData.rationCardDoc = uploadedFileDetails[fileIndex]?.url;
+              submissionData.rationCardPublicId = uploadedFileDetails[fileIndex]?.publicId;
               fileIndex++;
             }
 
-            if (userData.members && Array.isArray(userData.members)) {
-              userData.members = userData.members.map((member) => {
+            if (submissionData.members && Array.isArray(submissionData.members)) {
+              submissionData.members = submissionData.members.map((member) => {
                 if (
                   member.aadhaarCardDoc &&
-                  (typeof member.aadhaarCardDoc !== "string" ||
-                    !member.aadhaarCardDoc.startsWith("http"))
+                  typeof member.aadhaarCardDoc !== 'string'
                 ) {
                   member.aadhaarCardDoc = uploadedFileDetails[fileIndex]?.url;
+                  member.aadhaarCardPublicId = uploadedFileDetails[fileIndex]?.publicId;
                   fileIndex++;
                 }
                 return member;
               });
             }
 
-            delete userData.member_id;
+            delete submissionData.member_id;
 
-            const uploadRees = await ipcRenderer.invoke(
-              "addorupdatefamily",
-              userData
-            );
+            const uploadRees = await persistOnlineHousehold(submissionData);
 
             if (uploadRees.success) {
               setResponse("Family updated successfully!");
               await setAddedNew(true);
-              setLoading(false);
               nav("/family");
             } else {
               setError("Failed to update family");
-              setLoading(false);
             }
           } catch (error) {
             console.error("Failed to update family:", error);
-            setError("Failed to update family. Please try again.");
-            setLoading(false);
+            setError(persistedOffline.current ? 'The household is saved offline, but cached summaries could not refresh. The saved record remains queued for synchronization.' : error?.message || 'Could not update the household. Please retry.');
           }
         } else {
           // INSERT - ONLINE
           const fileUploadPromises = [];
 
           if (
-            userData.rationCardDoc &&
-            typeof userData.rationCardDoc !== "string"
+            submissionData.rationCardDoc &&
+            typeof submissionData.rationCardDoc !== "string"
           ) {
             fileUploadPromises.push(
-              uploadFileToCloudinary(userData.rationCardDoc, "rationCardDoc")
+              uploadFileToCloudinary(submissionData.rationCardDoc, "rationCardDoc")
             );
           }
 
-          if (userData.members && Array.isArray(userData.members)) {
-            userData.members.forEach((member, index) => {
+          if (submissionData.members && Array.isArray(submissionData.members)) {
+            submissionData.members.forEach((member, index) => {
               if (
                 member.aadhaarCardDoc &&
-                (typeof member.aadhaarCardDoc !== "string" ||
-                  !member.aadhaarCardDoc.startsWith("http"))
+                typeof member.aadhaarCardDoc !== 'string'
               ) {
                 fileUploadPromises.push(
                   uploadFileToCloudinary(
@@ -1164,56 +1125,37 @@ export default function ControlFamily() {
             const uploadedFileDetails = await Promise.all(fileUploadPromises);
             const updatedUserData = await mapUploadedFilesToData(
               uploadedFileDetails,
-              userData
+              submissionData
             );
 
-            const uploadRees = await ipcRenderer.invoke(
-              "addorupdatefamily",
-              updatedUserData
-            );
+            const uploadRees = await persistOnlineHousehold(updatedUserData);
 
             if (uploadRees.success) {
               setResponse("Family added successfully!");
               await setAddedNew(true);
-              setLoading(false);
               nav("/family");
             } else {
               setError("Failed to add family");
-              setLoading(false);
             }
           } catch (error) {
             console.error("Failed to add family:", error);
-            setError("Failed to add family. Please try again.");
-            setLoading(false);
+            setError(error?.message || "Failed to add family. Please try again.");
           }
         }
       }
     } catch (error) {
       console.error("Unexpected error in handleSubmit:", error);
-      setError("An unexpected error occurred. Please try again.");
-      setLoading(false);
+      setError(error?.message || 'Could not save the household. Your entries have been kept; please retry.');
+    } finally {
+      submitInFlight.current=false; setLoading(false);
     }
   };
 
-  const handleChangeRationCard = (e) => {
-    const fileInput = e.target;
-    const file = e.target.files[0];
-
-    if (file) {
-      const validImageTypes = [
-        "image/jpeg",
-        "image/png",
-        "application/pdf",
-      ];
-
-      if (!validImageTypes.includes(file.type)) {
-        alert("Please upload a valid image file (JPG, JPEG, PNG or PDF).");
-        fileInput.value = "";
-        return;
-      }
-
-      setUserData({ ...userData, rationCardDoc: file });
-    }
+  const handleChangeRationCard = event => {
+    const file=event.target.files?.[0]; if (!file) return;
+    const issue=householdDocumentError(file);
+    if (issue) { setError(issue); event.target.value=''; return; }
+    setError(''); setUserData(previous => ({...previous,rationCardDoc:file}));
   };
 
   // Sync kariya & mohalla state when context data loads
@@ -1224,10 +1166,15 @@ export default function ControlFamily() {
   }, [allkariyas]);
 
   useEffect(() => {
-    if (!family_id && !userData.kariya_id && allmohalla?.mohallaData) {
-      setMohalla(allmohalla.mohallaData);
-    }
-  }, [allmohalla, family_id, userData.kariya_id]);
+    if (!Array.isArray(allmohalla?.mohallaData)) return;
+    if (userData.kariya_id) {
+      setMohalla(allmohalla.mohallaData.filter(item => {
+        const raw=item?.kariyaDetails?._id || item?.kariya_id;
+        const id=Array.isArray(raw) ? raw[0] : raw;
+        return String(id || '') === String(userData.kariya_id);
+      }));
+    } else if (!family_id) setMohalla(allmohalla.mohallaData);
+  }, [allmohalla,family_id,userData.kariya_id]);
 
   const handleChangeKariya = (value) => {
     if (family_id) return; // Prevent change when editing
@@ -1286,20 +1233,34 @@ export default function ControlFamily() {
     }));
   };
 
+  const retryFamily = async () => {
+    if (retryingFamily) return;
+    setRetryingFamily(true); setError('');
+    try { await loadFreshData?.(); }
+    catch (issue) { setError(issue?.message || 'Could not refresh household data.'); }
+    finally { setRetryingFamily(false); }
+  };
+  if (family_id && hydratedFamilyId !== family_id) {
+    const pending=contextLoading || !Array.isArray(allfamily);
+    return <div className="mx-auto max-w-4xl space-y-4 p-6"><h1 className="text-2xl font-semibold">Edit household</h1>{pending ? <div role="status" className="flex items-center gap-3 rounded-xl border p-6 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Loading household details…</div> : <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertDescription>{error || 'This household could not be found. Refresh the records or return to the household list.'}</AlertDescription></Alert>}<div className="flex gap-3"><Button variant="outline" onClick={() => nav('/family')}>Back to households</Button>{!pending && <Button onClick={retryFamily} disabled={retryingFamily}>{retryingFamily ? 'Refreshing…' : 'Retry'}</Button>}</div></div>;
+  }
+
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto overflow-y-auto max-h-[calc(100vh-64px)]">
+    <div className="app-page space-y-6">
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold">
-          {family_id ? "Edit Family" : "Register Family"}
+          {family_id ? 'Edit household' : 'Register household'}
         </h1>
         <p className="text-muted-foreground text-sm">
-          Please fill in the details accurately to ensure proper record-keeping.
+          Complete the household, add its members, then review before saving.
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* House Owner's Details Section */}
-        <Card>
+      <ol className="grid grid-cols-3 gap-3" aria-label="Household form steps">{['Household','Members','Review'].map((label,index) => <li key={label} aria-current={step === index ? 'step' : undefined} className={`flex items-center gap-2 rounded-xl border p-3 text-sm ${step === index ? 'border-primary bg-primary/5 font-semibold text-primary' : 'bg-card text-muted-foreground'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs ${step === index ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{index+1}</span>{label}</li>)}</ol>
+      <form onSubmit={handleSubmit} noValidate className="space-y-6">
+        <fieldset disabled={loading || offlineSaved} className="contents">
+        {/* Household step */}
+        {step === 0 && <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Home className="w-5 h-5" />
@@ -1421,7 +1382,9 @@ export default function ControlFamily() {
                 <Input
                   id="mobileNumber"
                   name="mobileNumber"
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
                   maxLength={10}
                   value={userData.mobileNumber}
                   onChange={handleChange}
@@ -1463,7 +1426,7 @@ export default function ControlFamily() {
                     id="agreementExpDate"
                     name="agreementExpDate"
                     type="date"
-                    value={userData.agreementExpDate}
+                    value={userData.agreementExpDate ? String(userData.agreementExpDate).slice(0,10) : ''}
                     onChange={handleChange}
                   />
                 </div>
@@ -1522,6 +1485,7 @@ export default function ControlFamily() {
                   onChange={handleChangeRationCard}
                   accept=".jpg,.jpeg,.png,.pdf"
                 />
+                {userData.rationCardDoc && <p className="text-xs text-muted-foreground">{typeof userData.rationCardDoc === 'string' ? 'Saved document attached. Choose a file only to replace it.' : `Selected: ${userData.rationCardDoc.name}`}</p>}
               </div>
 
               {/* Water Supply */}
@@ -1590,18 +1554,21 @@ export default function ControlFamily() {
               </div>
             </div>
           </CardContent>
-        </Card>
+        </Card>}
 
-        {/* Member Details Section */}
-        <Card>
+        {/* Member details step */}
+        {step === 1 && <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Users className="w-5 h-5" />
-              Member Details
+              Household members
             </CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3"><p className="text-sm text-muted-foreground">{userData.members.length ? `Member ${Math.min(memberPage+1,userData.members.length)} of ${userData.members.length}` : 'Add the first household member'}</p><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={loading || memberPage <= 0} onClick={() => { setMemberPage(value => value - 1); setMemberSection(0); }}>Previous member</Button><Button type="button" variant="outline" size="sm" disabled={loading || memberPage >= userData.members.length-1} onClick={() => { setMemberPage(value => value + 1); setMemberSection(0); }}>Next member</Button><Button type="button" size="sm" disabled={loading} onClick={addMember}><Plus className="mr-2 h-4 w-4" />Add member</Button></div></div>
           </CardHeader>
           <CardContent className="space-y-6">
+            <div className="flex flex-wrap gap-2 border-b pb-4" role="tablist" aria-label="Member details sections">{['Basic details','Education & work','Documents & needs'].map((label,index) => <Button key={label} type="button" variant={memberSection === index ? 'default' : 'outline'} size="sm" role="tab" aria-selected={memberSection === index} onClick={() => setMemberSection(index)}>{label}</Button>)}</div>
             {userData.members.map((member, index) => {
+              if (index !== memberPage) return null;
               let firstIndex = index === 0;
 
               return (
@@ -1622,7 +1589,8 @@ export default function ControlFamily() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {memberSection === 0 && <>
                     {/* Full Name */}
                     <div className="space-y-2">
                       <Label htmlFor={`fullName_${index}`}>Full Name</Label>
@@ -1651,7 +1619,6 @@ export default function ControlFamily() {
                         <SelectContent className="w-[var(--radix-select-trigger-width)]">
                           <SelectItem value="Male">Male</SelectItem>
                           <SelectItem value="Female">Female</SelectItem>
-                          <SelectItem value="Other">Other</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -1708,6 +1675,56 @@ export default function ControlFamily() {
                       </Select>
                     </div>
 
+                    {/* Date of Birth */}
+                    <div className="space-y-2">
+                      <Label htmlFor={`dateOfBirth_${index}`}>
+                        Date of Birth
+                      </Label>
+                      <Input
+                        id={`dateOfBirth_${index}`}
+                        name="dateOfBirth"
+                        type="date"
+                        max={new Date().toLocaleDateString('en-CA')}
+                        value={member.dateOfBirth ? String(member.dateOfBirth).slice(0,10) : ''}
+                        onChange={(e) => handleMemberChange(index, e)}
+                      />
+                    </div>
+
+                    {/* Marital Status */}
+                    <div className="space-y-2">
+                      <Label htmlFor={`maritalStatus_${index}`}>
+                        Marital Status
+                      </Label>
+                      <Select
+                        value={member.maritalStatus || ""}
+                        onValueChange={(value) => {
+                          handleMemberChange(index, {
+                            target: { name: "maritalStatus", value },
+                          });
+                        }}
+                      >
+                        <SelectTrigger id={`maritalStatus_${index}`}>
+                          <SelectValue placeholder="Select Status" />
+                        </SelectTrigger>
+                        <SelectContent className="w-[var(--radix-select-trigger-width)]">
+                          <SelectItem value="Married">Married</SelectItem>
+                          <SelectItem value="Unmarried">Unmarried</SelectItem>
+                          {member.gender === "Male" ? (
+                            <SelectItem value="Widower">Widower</SelectItem>
+                          ) : member.gender === "Female" ? (
+                            <SelectItem value="Widow">Widow</SelectItem>
+                          ) : (
+                            <>
+                              <SelectItem value="Widow">Widow</SelectItem>
+                              <SelectItem value="Widower">Widower</SelectItem>
+                            </>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    </>}
+                    {memberSection === 1 && <>
                     {/* Religious Education */}
                     <div className="space-y-2">
                       <Label htmlFor={`religiousEducationLevel_${index}`}>
@@ -1796,20 +1813,6 @@ export default function ControlFamily() {
                       </div>
                     )}
 
-                    {/* Date of Birth */}
-                    <div className="space-y-2">
-                      <Label htmlFor={`dateOfBirth_${index}`}>
-                        Date of Birth
-                      </Label>
-                      <Input
-                        id={`dateOfBirth_${index}`}
-                        name="dateOfBirth"
-                        type="date"
-                        value={member.dateOfBirth}
-                        onChange={(e) => handleMemberChange(index, e)}
-                      />
-                    </div>
-
                     {/* Sayyed or Malabari */}
                     <div className="space-y-2">
                       <Label htmlFor={`sayyedOrMalabari_${index}`}>
@@ -1876,6 +1879,8 @@ export default function ControlFamily() {
                       />
                     </div>
 
+                    </>}
+                    {memberSection === 2 && <>
                     {/* Voter ID */}
                     <div className="space-y-2">
                       <Label htmlFor={`voterId_${index}`}>Voter ID</Label>
@@ -1957,39 +1962,7 @@ export default function ControlFamily() {
                         }
                         accept=".jpg,.jpeg,.png,.pdf"
                       />
-                    </div>
-
-                    {/* Marital Status */}
-                    <div className="space-y-2">
-                      <Label htmlFor={`maritalStatus_${index}`}>
-                        Marital Status
-                      </Label>
-                      <Select
-                        value={member.maritalStatus || ""}
-                        onValueChange={(value) => {
-                          handleMemberChange(index, {
-                            target: { name: "maritalStatus", value },
-                          });
-                        }}
-                      >
-                        <SelectTrigger id={`maritalStatus_${index}`}>
-                          <SelectValue placeholder="Select Status" />
-                        </SelectTrigger>
-                        <SelectContent className="w-[var(--radix-select-trigger-width)]">
-                          <SelectItem value="Married">Married</SelectItem>
-                          <SelectItem value="Unmarried">Unmarried</SelectItem>
-                          {member.gender === "Male" ? (
-                            <SelectItem value="Widower">Widower</SelectItem>
-                          ) : member.gender === "Female" ? (
-                            <SelectItem value="Widow">Widow</SelectItem>
-                          ) : (
-                            <>
-                              <SelectItem value="Widow">Widow</SelectItem>
-                              <SelectItem value="Widower">Widower</SelectItem>
-                            </>
-                          )}
-                        </SelectContent>
-                      </Select>
+                      {member.aadhaarCardDoc && <p className="text-xs text-muted-foreground">{typeof member.aadhaarCardDoc === 'string' ? 'Saved Aadhaar attached. Choose a file only to replace it.' : `Selected: ${member.aadhaarCardDoc.name}`}</p>}
                     </div>
 
                     {/* Disability */}
@@ -2027,11 +2000,12 @@ export default function ControlFamily() {
                         />
                       </div>
                     )}
+                    </>}
                   </div>
 
                   {/* Add/Remove Buttons */}
                   <div className="flex justify-end gap-2 mt-4">
-                    {userData.members.length > 1 && (
+                    {userData.members.length > 1 && index > 0 && (
                       <Button
                         type="button"
                         variant="destructive"
@@ -2042,18 +2016,15 @@ export default function ControlFamily() {
                         Remove
                       </Button>
                     )}
-                    {userData.members.length - 1 === index && (
-                      <Button type="button" onClick={addMember} size="sm">
-                        <Plus className="w-4 h-4 mr-2" />
-                        Add Member
-                      </Button>
-                    )}
+
                   </div>
                 </div>
               );
             })}
           </CardContent>
-        </Card>
+        </Card>}
+
+        {step === 2 && <Card><CardHeader><CardTitle>Review household details</CardTitle><p className="text-sm text-muted-foreground">Check the record before {family_id ? 'saving your changes' : 'registering this household'}.</p></CardHeader><CardContent className="space-y-6"><section className="rounded-xl border bg-muted/20 p-4"><div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-semibold">Household</h2><Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setStep(0)}>Edit household</Button></div><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{[['Head name',userData.houseOwnerName],['Door number',userData.doorNumber],['Form number',userData.form_no],['Mobile number',userData.mobileNumber],['Address',userData.houseAddress],['Ownership',userData.houseOwnership],['Ration category',userData.rationCard],['Years of residence',userData.totalYearsOfResidence]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value === 0 ? '0' : value || 'Not provided'}</dd></div>)}</dl></section><section className="overflow-hidden rounded-xl border"><div className="flex items-center justify-between border-b p-4"><h2 className="text-sm font-semibold">Members ({userData.members.length})</h2><Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setStep(1)}>Edit members</Button></div><div className="divide-y">{userData.members.slice((reviewPage-1)*5,reviewPage*5).map((member,index) => <div key={member._id || index} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">{member.fullName}</p><p className="mt-1 text-xs text-muted-foreground">{member.relationToOwner} · {member.gender}{member.dateOfBirth ? ` · ${String(member.dateOfBirth).slice(0,10)}` : ''}</p><p className="mt-1 text-xs text-muted-foreground">{member.aadhaarCardDoc ? 'Aadhaar document attached' : 'No Aadhaar document attached'}</p></div><Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => { setStep(1); setMemberPage((reviewPage-1)*5+index); setMemberSection(0); }}>Edit</Button></div>)}</div>{userData.members.length > 5 && <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4"><p className="text-xs text-muted-foreground">Page {reviewPage} of {Math.ceil(userData.members.length/5)}</p><div className="flex gap-2"><Button type="button" variant="outline" size="sm" disabled={reviewPage <= 1} onClick={() => setReviewPage(value => value - 1)}>Previous</Button><Button type="button" variant="outline" size="sm" disabled={reviewPage >= Math.ceil(userData.members.length/5)} onClick={() => setReviewPage(value => value + 1)}>Next</Button></div></div>}</section><p className="text-xs text-muted-foreground">{isOnline ? 'Changes are saved to the connected household database.' : 'This household will be saved on this desktop and queued for synchronization.'}</p></CardContent></Card>}
 
         {/* Alerts */}
         {response && (
@@ -2074,23 +2045,10 @@ export default function ControlFamily() {
           </Alert>
         )}
 
-        {/* Submit Button */}
-        <Button
-          type="submit"
-          disabled={loading}
-          className="w-full h-12 text-lg font-medium"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-              Submitting...
-            </>
-          ) : family_id ? (
-            "Update Family"
-          ) : (
-            "Register Family"
-          )}
-        </Button>
+        </fieldset>
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/95 p-4 shadow-sm backdrop-blur">
+          <p className="text-xs text-muted-foreground">Step {step+1} of 3</p><div className="flex gap-3"><Button type="button" variant="outline" disabled={loading} onClick={() => !offlineSaved && step > 0 ? (setStep(value => value - 1),setError('')) : nav('/family')}>{offlineSaved ? 'Back to households' : step > 0 ? 'Back' : 'Cancel'}</Button><Button type="submit" disabled={loading} className="min-w-36">{loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving…</> : offlineSaved ? 'Back to households' : step < 2 ? 'Continue' : family_id ? 'Save changes' : 'Register household'}</Button></div>
+        </div>
       </form>
     </div>
   );

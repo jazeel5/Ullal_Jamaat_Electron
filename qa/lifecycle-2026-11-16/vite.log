@@ -1,0 +1,52 @@
+
+  VITE v7.1.12  ready in 436 ms
+
+  ➜  Local:   http://127.0.0.1:5174/
+The request id "/Users/dataqueuesystems/Documents/ullal/client/server/api.config.json" is outside of Vite serving allow list.
+
+- /Users/dataqueuesystems/Documents/ullal/client/react_ejamaat
+
+Refer to docs https://vite.dev/config/server-options.html#server-fs-allow for configurations and more details.
+
+10:51:48 PM [vite] qa/lifecycle-2026-11-16/vite.isolated.config.mjs changed, restarting server...
+10:51:48 PM [vite] server restarted.
+[baseline-browser-mapping] The data in this module is over two months old.  To ensure accurate Baseline data, please update: `npm i baseline-browser-mapping@latest -D`
+[BABEL] Note: The code generator has deoptimised the styling of /Users/dataqueuesystems/Documents/ullal/client/qa/lifecycle-2026-11-16/vite-cache/deps/react-dom_client.js?v=96a93a6b as it exceeds the max of 500KB.
+10:57:13 PM [vite] (client) hmr update /src/App.jsx, /src/Screen/AuthContext.jsx, /src/index.css
+10:57:15 PM [vite] (client) hmr invalidate /src/Screen/AuthContext.jsx Could not Fast Refresh ("AuthContext" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+10:57:15 PM [vite] (client) hmr update /src/main.jsx, /src/App.jsx, /src/Pages/Login.jsx, /src/Screen/Navbar/Navbar.jsx, /src/Screen/Navbar/UserSettingsDrawer.jsx
+10:57:24 PM [vite] (client) hmr invalidate /src/main.jsx Could not Fast Refresh ("true" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+10:57:24 PM [vite] (client) page reload src/main.jsx
+10:58:16 PM [vite] (client) hmr update /src/index.css
+10:58:16 PM [vite] (client) hmr update /src/index.css
+10:58:16 PM [vite] (client) hmr update /src/index.css
+10:58:21 PM [vite] (client) hmr update /src/index.css
+10:58:31 PM [vite] (client) hmr update /src/index.css
+11:14:24 PM [vite] (client) hmr update /src/Screen/AuthContext.jsx, /src/index.css
+11:14:25 PM [vite] (client) hmr invalidate /src/Screen/AuthContext.jsx Could not Fast Refresh ("AuthContext" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+11:14:25 PM [vite] (client) hmr update /src/main.jsx, /src/App.jsx, /src/Pages/Login.jsx, /src/Screen/Navbar/Navbar.jsx, /src/Screen/Navbar/UserSettingsDrawer.jsx, /src/Screen/Dashboard/Dashboard.jsx, /src/Screen/UpdateRequests/UpdateRequestsReview.jsx
+11:14:32 PM [vite] (client) hmr invalidate /src/main.jsx Could not Fast Refresh ("true" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+11:14:32 PM [vite] (client) page reload src/main.jsx
+11:15:02 PM [vite] (client) hmr update /src/index.css, /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/Screen/MarriageAid/MarriageAidReview.jsx
+11:15:02 PM [vite] (client) hmr update /src/index.css, /src/Screen/UpdateRequests/UpdateRequestsReview.jsx
+11:15:02 PM [vite] (client) hmr update /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/index.css
+11:15:37 PM [vite] (client) hmr update /src/index.css, /src/Screen/UpdateRequests/UpdateRequestsReview.jsx
+11:21:52 PM [vite] (client) hmr update /src/Screen/Announcement/Announcement.jsx, /src/index.css
+11:23:28 PM [vite] (client) hmr update /src/index.css, /src/components/ui/stats-card.jsx
+11:23:28 PM [vite] (client) hmr update /src/Screen/Family/Family.jsx, /src/index.css
+11:23:28 PM [vite] (client) hmr update /src/index.css
+11:23:28 PM [vite] (client) hmr update /src/index.css
+11:23:28 PM [vite] (client) hmr update /src/index.css
+11:24:12 PM [vite] (client) hmr update /src/index.css
+11:24:12 PM [vite] (client) hmr update /src/index.css, /src/components/ui/stats-card.jsx
+11:24:13 PM [vite] (client) hmr update /src/index.css, /src/Screen/UpdateRequests/UpdateRequestsReview.jsx
+11:24:13 PM [vite] (client) hmr update /src/index.css, /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/Screen/MarriageAid/MarriageAidDetails.jsx, /src/components/DocumentPreviewDialog.jsx, /src/Screen/MarriageAid/MarriageAidReview.jsx
+11:24:13 PM [vite] (client) hmr update /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/index.css
+11:24:42 PM [vite] (client) hmr update /src/index.css, /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/Screen/MarriageAid/MarriageAidDetails.jsx, /src/components/DocumentPreviewDialog.jsx, /src/Screen/MarriageAid/MarriageAidReview.jsx
+11:24:42 PM [vite] (client) hmr update /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/index.css
+11:24:44 PM [vite] (client) hmr update /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/index.css
+11:25:41 PM [vite] (client) hmr update /src/index.css, /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/Screen/MarriageAid/MarriageAidDetails.jsx, /src/components/DocumentPreviewDialog.jsx, /src/Screen/MarriageAid/MarriageAidReview.jsx
+11:25:41 PM [vite] (client) hmr update /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/index.css
+11:27:42 PM [vite] (client) hmr update /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/index.css
+11:28:32 PM [vite] (client) hmr update /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/index.css
+11:28:35 PM [vite] (client) hmr update /src/Screen/UpdateRequests/UpdateRequestsReview.jsx, /src/index.css

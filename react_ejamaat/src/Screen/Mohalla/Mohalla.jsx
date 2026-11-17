@@ -126,7 +126,7 @@ export default function Mohalla() {
   }, [selectedKariya, searchTerm]);
 
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)]">
+    <div className="directory-page">
       {/* Header Section */}
       <div className="border-b bg-background px-4 py-6 flex-shrink-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
@@ -140,7 +140,7 @@ export default function Mohalla() {
           </div>
 
           {/* Stats Cards - Right Side */}
-          <div className="flex flex-wrap gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-4">
             <StatsCard
               icon={Users}
               title="Total Families"

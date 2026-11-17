@@ -1,10 +1,9 @@
-import React, { useEffect } from "react";
+import React, { useEffect, lazy, Suspense } from "react";
 import { HashRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import { Wifi, WifiOff, X, Loader2 } from "lucide-react";
 import { restoreClientSession } from "./lib/clientStartup";
 import Login from "./Pages/Login";
 import NavBar from "./Screen/Navbar/Navbar";
-import Mohalla from "./Screen/Mohalla/Mohalla";
 // import Dashboard from "./Screen/Home/Dashboard";
 // import Family from "./Screen/Home/Family";
 // import SingleMohalla from "./Screen/Mohalla/SingleMohalla";
@@ -13,16 +12,18 @@ import Mohalla from "./Screen/Mohalla/Mohalla";
 // import ControlFamily from "./Screen/Family/ControleFamily";
 import { useGlobalContext } from "./Screen/AuthContext";
 import { Button } from "@/components/ui/button";
-import SingleMohalla from "./Screen/Mohalla/SingleMohalla";
-import SingleFamily from "./Screen/Family/SingleFamily";
-import Family from "./Screen/Family/Family";
-import ControlFamily from "./Screen/Family/ControlFamily";
-import Population from "./Screen/Population/Population";
-import Dashboard from "./Screen/Dashboard/Dashboard";
-import UpdateRequestsReview from "./Screen/UpdateRequests/UpdateRequestsReview";
-import Announcement from "./Screen/Announcement/Announcement";
-import MarriageAidReview from "./Screen/MarriageAid/MarriageAidReview";
 import { AppUpdatesProvider } from "./components/AppUpdates";
+
+const Mohalla = lazy(() => import("./Screen/Mohalla/Mohalla"));
+const SingleMohalla = lazy(() => import("./Screen/Mohalla/SingleMohalla"));
+const SingleFamily = lazy(() => import("./Screen/Family/SingleFamily"));
+const Family = lazy(() => import("./Screen/Family/Family"));
+const ControlFamily = lazy(() => import("./Screen/Family/ControlFamily"));
+const Population = lazy(() => import("./Screen/Population/Population"));
+const Dashboard = lazy(() => import("./Screen/Dashboard/Dashboard"));
+const UpdateRequestsReview = lazy(() => import("./Screen/UpdateRequests/UpdateRequestsReview"));
+const Announcement = lazy(() => import("./Screen/Announcement/Announcement"));
+const MarriageAidReview = lazy(() => import("./Screen/MarriageAid/MarriageAidReview"));
 
 // Create a separate component that uses useLocation
 function AppContent() {
@@ -30,6 +31,7 @@ function AppContent() {
   const navigate = useNavigate();
   const {
     loading,
+    isLoggedIn,
     setLoading,
     setIsLoggedIn,
     isOnline,
@@ -64,6 +66,10 @@ function AppContent() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!loading && !isLoggedIn && location.pathname !== "/") navigate("/");
+  }, [loading, isLoggedIn, location.pathname, navigate]);
+
   // Loading Screen
   if (loading) {
     return (
@@ -75,10 +81,12 @@ function AppContent() {
   }
 
   return (
-    <>
+    <div className={location.pathname === "/" ? "min-h-dvh" : "app-shell"}>
       {/* Show Navbar for all routes except Login */}
       {location.pathname !== "/" && <NavBar />}
 
+      <main className="app-main" id="main-content">
+      <Suspense fallback={<div role="status" className="flex min-h-48 items-center justify-center gap-3 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Opening screen…</div>}>
       <Routes>
         <Route path="/" element={<Login />} />
         <Route path="/mohalla" element={<Mohalla />} />
@@ -98,6 +106,8 @@ function AppContent() {
         {/* 404 Route */}
         {/* <Route path="*" element={<NotFound />} /> */}
       </Routes>
+      </Suspense>
+      </main>
 
       {/* Toast Notification */}
       {showToast && (
@@ -143,7 +153,7 @@ function AppContent() {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 

@@ -1,0 +1,112 @@
+TAP version 13
+# Subtest: one unavailable review module does not hide the other submitted requests
+ok 1 - one unavailable review module does not hide the other submitted requests
+  ---
+  duration_ms: 13.114583
+  type: 'test'
+  ...
+# Subtest: a stale review conflict refreshes before returning and retains the server explanation
+ok 2 - a stale review conflict refreshes before returning and retains the server explanation
+  ---
+  duration_ms: 0.668625
+  type: 'test'
+  ...
+# Subtest: malformed or unsuccessful review responses cannot report a committed decision
+ok 3 - malformed or unsuccessful review responses cannot report a committed decision
+  ---
+  duration_ms: 0.882917
+  type: 'test'
+  ...
+# Subtest: canonical demise traces are distinguished from editable certificate requests
+ok 4 - canonical demise traces are distinguished from editable certificate requests
+  ---
+  duration_ms: 0.244125
+  type: 'test'
+  ...
+# Subtest: demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+ok 5 - demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+  ---
+  duration_ms: 0.555958
+  type: 'test'
+  ...
+# Subtest: admin profile history loads all statuses and retains legacy snapshots through status filtering
+ok 6 - admin profile history loads all statuses and retains legacy snapshots through status filtering
+  ---
+  duration_ms: 1.444667
+  type: 'test'
+  ...
+# Subtest: old servers fall back to pending requests only on404 and show a history-update warning
+ok 7 - old servers fall back to pending requests only on404 and show a history-update warning
+  ---
+  duration_ms: 0.645625
+  type: 'test'
+  ...
+# Subtest: processed profile and marriage requests cannot issue another mutation; pending snapshots retain safe decisions
+ok 8 - processed profile and marriage requests cannot issue another mutation; pending snapshots retain safe decisions
+  ---
+  duration_ms: 0.9725
+  type: 'test'
+  ...
+# Subtest: pagination limits records and never invents a first result for empty filters
+ok 9 - pagination limits records and never invents a first result for empty filters
+  ---
+  duration_ms: 9.653708
+  type: 'test'
+  ...
+# Subtest: a refreshed list clamps stale pages after a request has been processed
+ok 10 - a refreshed list clamps stale pages after a request has been processed
+  ---
+  duration_ms: 0.676541
+  type: 'test'
+  ...
+# Subtest: search finds household, bride, groom and form identifiers without serializing private documents
+ok 11 - search finds household, bride, groom and form identifiers without serializing private documents
+  ---
+  duration_ms: 0.574083
+  type: 'test'
+  ...
+# Subtest: unchanged marriages do not hide ordinary profile requests in the marriage tab
+ok 12 - unchanged marriages do not hide ordinary profile requests in the marriage tab
+  ---
+  duration_ms: 8.653833
+  type: 'test'
+  ...
+# Subtest: actual spouse and demise deltas select their appropriate review lists
+ok 13 - actual spouse and demise deltas select their appropriate review lists
+  ---
+  duration_ms: 0.665208
+  type: 'test'
+  ...
+# Subtest: changed fields ignore metadata and compare structured values accurately
+ok 14 - changed fields ignore metadata and compare structured values accurately
+  ---
+  duration_ms: 2.61025
+  type: 'test'
+  ...
+# Subtest: legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+ok 15 - legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+  ---
+  duration_ms: 0.912458
+  type: 'test'
+  ...
+# Subtest: indexed searches preserve category/status matches without reading member snapshots again
+ok 16 - indexed searches preserve category/status matches without reading member snapshots again
+  ---
+  duration_ms: 1.079583
+  type: 'test'
+  ...
+# Subtest: processed drafts display recorded outcomes without granting edit permission or inventing approvals
+ok 17 - processed drafts display recorded outcomes without granting edit permission or inventing approvals
+  ---
+  duration_ms: 0.714083
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 126.992583

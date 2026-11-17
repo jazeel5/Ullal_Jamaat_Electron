@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+require("dotenv").config({ path: require("path").join(__dirname, "../.env") });
 
 const MONGO_URI =
   process.env.MONGO_URI ||

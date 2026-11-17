@@ -14,13 +14,12 @@ export default function Logo() {
   };
 
   return (
-    <div className="flex items-center justify-center">
+    <button type="button" aria-label="Ullal Updates dashboard" onClick={() => handleNavigate("dashboard")} className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-secondary/50 p-1.5 focus-visible:outline-2 focus-visible:outline-ring">
       <img
-        onClick={() => handleNavigate("dashboard")}
-        src="https://www.seyyidmadaniullal.com/images/logo.png"
-        alt="Logo"
-        className="h-12 w-12 w-auto"
+        src="./logo.png"
+        alt="Ullal Updates"
+        className="h-full w-full object-contain"
       />
-    </div>
+    </button>
   );
 }

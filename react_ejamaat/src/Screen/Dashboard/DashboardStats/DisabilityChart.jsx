@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from "recharts";
 import { Accessibility } from "lucide-react";
 
-export default function DisabilityChart({ mohallaDetail }) {
+export default function DisabilityChart() {
   const { allmohalla } = useGlobalContext();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -12,10 +12,10 @@ export default function DisabilityChart({ mohallaDetail }) {
   useEffect(() => {
     if (allmohalla?.disablityCounts) {
       const disabled = allmohalla.disablityCounts
-        .filter((item) => item.disablity === "yes")
+        .filter((item) => String(item.disablity || "").toLowerCase() === "yes")
         .reduce((sum, item) => sum + item.count, 0);
       const perfect = allmohalla.disablityCounts
-        .filter((item) => item.disablity === "no")
+        .filter((item) => String(item.disablity || "").toLowerCase() === "no")
         .reduce((sum, item) => sum + item.count, 0);
 
       setData([
