@@ -1,0 +1,44 @@
+{
+  "version": "1.0.8",
+  "builtAt": "2026-11-17T10:00:10.539Z",
+  "platform": "Windows x64",
+  "host": "macOS arm64",
+  "artifacts": [
+    {
+      "name": "Ullal-Updates-Setup-1.0.8.exe",
+      "bytes": 92840976,
+      "sha256": "8325f42db7a9d5d9929b58859f88498c214f08fa3c15ba3649b98f72cfd22b49",
+      "archiveIntegrity": "passed"
+    },
+    {
+      "name": "Ullal-Updates-Portable-1.0.8.exe",
+      "bytes": 92646738,
+      "sha256": "7567fdaf1fb7c21a236c324480c0d035e3fac6eacb2d6e31117a8ab2fe7926e7",
+      "archiveIntegrity": "passed"
+    }
+  ],
+  "packagedSourcesMatch": [
+    "electron.js",
+    "preload.js",
+    "server/apiEndpoint.js",
+    "server/requestOfflineService.js",
+    "server/requestOfflineStore.js",
+    "server/legacyQueueSync.js",
+    "server/api.config.json",
+    "server/db.js",
+    "server/pushData.js"
+  ],
+  "packagedApi": "https://ullal.ejamaath.in/api",
+  "legacyDatabase": "local_ejamaat_2",
+  "qaAndEnvironmentFilesExcluded": true,
+  "windowsRuntimeMachine": "AMD64",
+  "updateMetadata": "SHA-512, size, installer filename and blockmap verified",
+  "signing": "Unsigned; no Windows signing certificate configured",
+  "tests": {
+    "client": 122,
+    "failed": 0
+  },
+  "runtimeInstallTest": "Not performed on Windows",
+  "publication": "Not uploaded or published",
+  "backend": "Matching offline-review server changes remain local and require deployment for production sync"
+}

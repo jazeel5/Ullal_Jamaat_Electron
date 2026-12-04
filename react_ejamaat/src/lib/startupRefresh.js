@@ -49,11 +49,13 @@ export async function runPendingRefresh({hasQueuedChanges, signal, syncQueued, r
   setSyncing(true);
   try {
     // A pending local write must reach the server before fetching newer server data.
-    if (hasQueuedChanges) await syncQueued();
+    if (hasQueuedChanges) {
+      if (await syncQueued() === false) throw new Error('Some local changes are still queued. Reconnect and retry synchronization.');
+    }
     else await refresh();
+    if (signal.pending) acknowledge(signal.revision);
     return true;
   } finally {
-    if (signal.pending) acknowledge(signal.revision);
     setSyncing(false);
   }
 }

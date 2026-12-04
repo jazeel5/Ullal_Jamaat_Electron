@@ -1,5 +1,6 @@
 import { apiFetch } from './apiClient.js';
 import { readReviewResponse } from './requestLifecycle.js';
+import { recordWorkflow } from './offlineWorkflow.js';
 
 export const FIXED_MARRIAGE_AID_AMOUNT = 12000;
 const normalizeName = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -28,7 +29,7 @@ export function marriageAidDocuments(request) {
 }
 
 export function aidDecisionPayload(request, status, rejectionReason = '') {
-  if (!request?._id || request.status !== 'Pending') throw new Error('Only a pending application can be reviewed. Refresh the requests and try again.');
+  if (!request?._id || request.status !== 'Pending' || recordWorkflow(request)) throw new Error('Only a pending application without a queued decision can be reviewed. Refresh the requests and try again.');
   if (status === 'Approved') {
     return { status, approvedAmount: FIXED_MARRIAGE_AID_AMOUNT };
   }
@@ -36,10 +37,11 @@ export function aidDecisionPayload(request, status, rejectionReason = '') {
   return { status, rejectionReason: rejectionReason.trim() };
 }
 
-export async function fetchMarriageAidRequests(fetchImpl = apiFetch) {
+export async function fetchMarriageAidRequests(fetchImpl = apiFetch, onOffline = () => {}) {
   const response = await fetchImpl('/marriage-aid/all-requests');
   const data = await readReviewResponse(response, 'Could not load marriage aid requests. Please retry.');
   if (!Array.isArray(data.requests)) throw new Error('The server returned an incomplete assistance list. Please retry.');
+  onOffline(data.offline || null);
   return data.requests;
 }
 

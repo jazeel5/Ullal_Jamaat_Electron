@@ -14,5 +14,14 @@ export async function getApiHeaders() {
   return token ? { 'Content-Type': 'application/json', 'auth-token': token } : { 'Content-Type': 'application/json' };
 }
 export async function apiFetch(route, options = {}) {
+  if (window.requestWorkflows?.request) {
+    // Only the main process holds the token and chooses the synchronization endpoint.
+    const target = new URL(apiUrl(route));
+    const relative = target.pathname.replace(/^\/api(?=\/|$)/, '') + target.search;
+    if (options.signal?.aborted) throw new DOMException('The request was cancelled.', 'AbortError');
+    const result = await window.requestWorkflows.request({route:relative,method:options.method || 'GET',body:options.body});
+    if (options.signal?.aborted) throw new DOMException('The request was cancelled.', 'AbortError');
+    return new Response(JSON.stringify(result.data),{status:result.status,headers:{'Content-Type':'application/json'}});
+  }
   return globalThis.fetch(apiUrl(route), { ...options, headers: { ...(options.headers || {}), ...await getApiHeaders() } });
 }

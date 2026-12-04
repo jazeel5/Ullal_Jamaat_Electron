@@ -1,0 +1,196 @@
+TAP version 13
+# Subtest: audience summaries never label kariya-only or mohalla-only notices as the entire Jamaat
+ok 1 - audience summaries never label kariya-only or mohalla-only notices as the entire Jamaat
+  ---
+  duration_ms: 5.853667
+  type: 'test'
+  ...
+# Subtest: an unconfirmed queued notice never produces publication or deletion success
+ok 2 - an unconfirmed queued notice never produces publication or deletion success
+  ---
+  duration_ms: 0.233917
+  type: 'test'
+  ...
+# Subtest: expiry and event dates remain active through their full Jamaat day
+ok 3 - expiry and event dates remain active through their full Jamaat day
+  ---
+  duration_ms: 33.60925
+  type: 'test'
+  ...
+# Subtest: published-date filters include both endpoints in the Jamaat timezone
+ok 4 - published-date filters include both endpoints in the Jamaat timezone
+  ---
+  duration_ms: 0.713125
+  type: 'test'
+  ...
+# Subtest: all composer steps are validated before a final submission
+ok 5 - all composer steps are validated before a final submission
+  ---
+  duration_ms: 0.215625
+  type: 'test'
+  ...
+# Subtest: current aid documents match the mobile form and recognise PDF links with query strings
+ok 6 - current aid documents match the mobile form and recognise PDF links with query strings
+  ---
+  duration_ms: 10.217125
+  type: 'test'
+  ...
+# Subtest: review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+ok 7 - review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+  ---
+  duration_ms: 0.338083
+  type: 'test'
+  ...
+# Subtest: approval uses the fixed read-only assistance amount and rejected decisions require a reason
+ok 8 - approval uses the fixed read-only assistance amount and rejected decisions require a reason
+  ---
+  duration_ms: 28.977958
+  type: 'test'
+  ...
+# Subtest: failed list fetches are errors rather than a misleading empty successful inbox
+ok 9 - failed list fetches are errors rather than a misleading empty successful inbox
+  ---
+  duration_ms: 0.416417
+  type: 'test'
+  ...
+# Subtest: review submissions preserve server conflict messages and use the shared API route
+ok 10 - review submissions preserve server conflict messages and use the shared API route
+  ---
+  duration_ms: 0.277416
+  type: 'test'
+  ...
+# Subtest: refresh replaces the selected request with its current server record
+ok 11 - refresh replaces the selected request with its current server record
+  ---
+  duration_ms: 0.1055
+  type: 'test'
+  ...
+# Subtest: cached aid lists retain queue metadata and queued decisions do not become approved locally
+ok 12 - cached aid lists retain queue metadata and queued decisions do not become approved locally
+  ---
+  duration_ms: 0.248084
+  type: 'test'
+  ...
+# Subtest: queued review metadata blocks duplicate edits without changing a server Pending status
+ok 13 - queued review metadata blocks duplicate edits without changing a server Pending status
+  ---
+  duration_ms: 5.965583
+  type: 'test'
+  ...
+# Subtest: queued responses and cache responses remain distinct from server confirmation
+ok 14 - queued responses and cache responses remain distinct from server confirmation
+  ---
+  duration_ms: 0.563584
+  type: 'test'
+  ...
+# Subtest: failed replay keeps records blocked and queue metadata does not expose unrelated module tasks
+ok 15 - failed replay keeps records blocked and queue metadata does not expose unrelated module tasks
+  ---
+  duration_ms: 0.292583
+  type: 'test'
+  ...
+# Subtest: one unavailable review module does not hide the other submitted requests
+ok 16 - one unavailable review module does not hide the other submitted requests
+  ---
+  duration_ms: 6.657917
+  type: 'test'
+  ...
+# Subtest: a stale review conflict refreshes before returning and retains the server explanation
+ok 17 - a stale review conflict refreshes before returning and retains the server explanation
+  ---
+  duration_ms: 0.357125
+  type: 'test'
+  ...
+# Subtest: malformed or unsuccessful review responses cannot report a committed decision
+ok 18 - malformed or unsuccessful review responses cannot report a committed decision
+  ---
+  duration_ms: 0.459708
+  type: 'test'
+  ...
+# Subtest: canonical demise traces are distinguished from editable certificate requests
+ok 19 - canonical demise traces are distinguished from editable certificate requests
+  ---
+  duration_ms: 0.141042
+  type: 'test'
+  ...
+# Subtest: demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+ok 20 - demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+  ---
+  duration_ms: 0.377917
+  type: 'test'
+  ...
+# Subtest: admin profile history loads all statuses and retains legacy snapshots through status filtering
+ok 21 - admin profile history loads all statuses and retains legacy snapshots through status filtering
+  ---
+  duration_ms: 0.911417
+  type: 'test'
+  ...
+# Subtest: old servers fall back to pending requests only on404 and show a history-update warning
+ok 22 - old servers fall back to pending requests only on404 and show a history-update warning
+  ---
+  duration_ms: 0.450667
+  type: 'test'
+  ...
+# Subtest: processed profile and marriage requests cannot issue another mutation; pending snapshots retain safe decisions
+ok 23 - processed profile and marriage requests cannot issue another mutation; pending snapshots retain safe decisions
+  ---
+  duration_ms: 0.60825
+  type: 'test'
+  ...
+# Subtest: cached request reads preserve offline metadata and queued profile/demise decisions never invent terminal records
+ok 24 - cached request reads preserve offline metadata and queued profile/demise decisions never invent terminal records
+  ---
+  duration_ms: 0.54875
+  type: 'test'
+  ...
+# Subtest: unchanged marriages do not hide ordinary profile requests in the marriage tab
+ok 25 - unchanged marriages do not hide ordinary profile requests in the marriage tab
+  ---
+  duration_ms: 4.508958
+  type: 'test'
+  ...
+# Subtest: actual spouse and demise deltas select their appropriate review lists
+ok 26 - actual spouse and demise deltas select their appropriate review lists
+  ---
+  duration_ms: 0.298625
+  type: 'test'
+  ...
+# Subtest: changed fields ignore metadata and compare structured values accurately
+ok 27 - changed fields ignore metadata and compare structured values accurately
+  ---
+  duration_ms: 0.513542
+  type: 'test'
+  ...
+# Subtest: legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+ok 28 - legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+  ---
+  duration_ms: 0.372209
+  type: 'test'
+  ...
+# Subtest: indexed searches preserve category/status matches without reading member snapshots again
+ok 29 - indexed searches preserve category/status matches without reading member snapshots again
+  ---
+  duration_ms: 0.72775
+  type: 'test'
+  ...
+# Subtest: processed drafts display recorded outcomes without granting edit permission or inventing approvals
+ok 30 - processed drafts display recorded outcomes without granting edit permission or inventing approvals
+  ---
+  duration_ms: 0.567667
+  type: 'test'
+  ...
+# Subtest: a queued or conflicted pending request is read-only until synchronization resolves
+ok 31 - a queued or conflicted pending request is read-only until synchronization resolves
+  ---
+  duration_ms: 0.16175
+  type: 'test'
+  ...
+1..31
+# tests 31
+# suites 0
+# pass 31
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 102.016375

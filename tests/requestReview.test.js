@@ -76,3 +76,9 @@ test('processed drafts display recorded outcomes without granting edit permissio
   assert.equal(profileDecisionLabel({...legacy,status:'Approved'},'houseAddress'),'Approved');
   assert.equal(profileReviewDraft(request).editedData.houseAddress,'New');
 });
+test('a queued or conflicted pending request is read-only until synchronization resolves',async()=>{
+  const {canReviewRequest}=await helpers();
+  assert.equal(canReviewRequest({_id:'request',status:'Pending',_offline:{status:'queued'}}),false);
+  assert.equal(canReviewRequest({_id:'request',status:'Pending',_offline:{status:'conflict',message:'Changed on server'}}),false);
+  assert.equal(canReviewRequest({_id:'request',status:'Pending',_offline:{status:'complete'}}),true);
+});

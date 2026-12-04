@@ -39,12 +39,17 @@ test('queued local writes take priority over a simultaneous new-data refresh and
  const handled=await runPendingRefresh({hasQueuedChanges:true,signal:{pending:true,revision:2},syncQueued:async()=>calls.push('queue'),refresh:async()=>calls.push('refresh'),acknowledge:revision=>calls.push(`ack:${revision}`),setSyncing:value=>calls.push(value)});
  assert.equal(handled,true); assert.deepEqual(calls,[true,'queue','ack:2',false]);
 });
-test('new-data flags clear after a failed attempt so future saves can trigger retry',async()=>{
+test('failed refreshes retain their signal so reconnect can retry without losing the change',async()=>{
  const {runPendingRefresh,createDataRefreshSignal}=await helpers(); const revisions=[], flags=[];
  const signal=createDataRefreshSignal(revision=>revisions.push(revision)); signal.mark(true);
  await assert.rejects(runPendingRefresh({hasQueuedChanges:false,signal:signal.snapshot(),syncQueued:async()=>{},refresh:async()=>{throw new Error('offline');},acknowledge:revision=>signal.acknowledge(revision),setSyncing:value=>flags.push(value)}),/offline/);
- assert.equal(signal.snapshot().pending,false); assert.deepEqual(flags,[true,false]);
+ assert.equal(signal.snapshot().pending,true); assert.deepEqual(flags,[true,false]);
  signal.mark(true); assert.deepEqual(revisions,[1,2]);
+});
+test('an unacknowledged household upload cannot clear a pending refresh',async()=>{
+ const {runPendingRefresh}=await helpers(); let acknowledged=false;
+ await assert.rejects(runPendingRefresh({hasQueuedChanges:true,signal:{pending:true,revision:1},syncQueued:async()=>false,refresh:async()=>{},acknowledge:()=>{acknowledged=true;},setSyncing:()=>{}}),/still queued/);
+ assert.equal(acknowledged,false);
 });
 test('ordinary cached startup is not intercepted when nothing needs synchronization',async()=>{
  const {runPendingRefresh}=await helpers(); let calls=0;

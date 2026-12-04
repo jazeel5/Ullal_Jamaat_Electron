@@ -1,0 +1,8 @@
+PASS profile: cached read, durable offline decision, restart, reconnect, server acknowledgement
+PASS aid: cached read, durable offline decision, restart, reconnect, server acknowledgement
+PASS demise: cached read, durable offline decision, restart, reconnect, server acknowledgement
+PASS lost response: same decision replayed without reapplying the household mutation
+PASS other admin: conflict preserved locally and newer decision never overwritten
+PASS changed pending request: stale offline decision blocked before remote mutation
+PASS no production database or outbound message provider used
+{"checks":7,"success":true}

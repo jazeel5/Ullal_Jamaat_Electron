@@ -56,3 +56,16 @@ test('refresh replaces the selected request with its current server record', asy
   assert.equal(refreshedAidSelection([], 'selected'), null);
   assert.equal(refreshedAidSelection([current], 'removed'), current);
 });
+test('cached aid lists retain queue metadata and queued decisions do not become approved locally', async()=>{
+  const {fetchMarriageAidRequests,submitAidDecision,aidDecisionPayload}=await helpers();
+  const offline={source:'cache',pending:[{resourceId:'aid',route:'/marriage-aid/process/aid',status:'queued'}]};
+  const record={_id:'aid',status:'Pending',requestedAmount:12000};
+  let metadata;
+  const records=await fetchMarriageAidRequests(async()=>({ok:true,status:200,json:async()=>({success:true,requests:[record],offline})}),value=>{metadata=value;});
+  assert.equal(metadata,offline);assert.equal(records[0].status,'Pending');
+  const result=await submitAidDecision(record,'Approved','',async()=>({ok:true,status:202,json:async()=>({success:true,offline:{source:'queue',pending:offline.pending}})}));
+  assert.equal(result.offline.source,'queue');
+  assert.equal(Object.hasOwn(result,'aidRequest'),false);
+  assert.equal(record.status,'Pending');
+  assert.throws(()=>aidDecisionPayload({...record,_offline:{status:'queued'}},'Approved'),/queued decision/);
+});

@@ -1,8 +1,10 @@
 import { canDeleteAnnouncement } from "../../lib/announcementAccess";
 import { apiFetch as fetch } from "../../lib/apiClient";
 import RequestPagination from "../UpdateRequests/RequestPagination";
+import OfflineWorkflowNotice from '../UpdateRequests/OfflineWorkflowNotice';
+import { workflowEvent, workflowMetadata } from '../../lib/offlineWorkflow';
 import { paginateItems } from "../../lib/requestPagination";
-import { announcementIsExpired as isExpired, matchesAnnouncementDates, announcementDraftError, announcementAudienceLabel } from '../../lib/announcementReview';
+import { announcementIsExpired as isExpired, matchesAnnouncementDates, announcementDraftError, announcementAudienceLabel, announcementQueuedWriteError } from '../../lib/announcementReview';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useGlobalContext } from "../AuthContext";
 import {
@@ -66,6 +68,7 @@ export default function Announcement() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [announcements, setAnnouncements] = useState([]);
+  const [offlineMetadata, setOfflineMetadata] = useState(null);
 
   // Kariya & Mohalla Selection States
   const [kariyas, setKariyas] = useState([]);
@@ -203,7 +206,10 @@ export default function Announcement() {
       const response = await fetch('/announcement/get-all?includeExpired=true');
       const result = await response.json();
       if (!response.ok || !result?.success || !Array.isArray(result.announcements)) throw new Error(result?.message || 'Could not load announcements.');
-      if (revision === fetchGeneration.current) setAnnouncements(result.announcements);
+      if (revision === fetchGeneration.current) {
+        setAnnouncements(result.announcements);
+        setOfflineMetadata(workflowMetadata(result,response));
+      }
     } catch (error) { if (revision === fetchGeneration.current) setError(error.message || 'Could not connect to the API. Please retry.'); }
     finally { if (revision === fetchGeneration.current) setLoading(false); }
   }, []);
@@ -211,7 +217,8 @@ export default function Announcement() {
   useEffect(() => {
     const revision = fetchGeneration, uploads = uploadGeneration;
     fetchAnnouncements();
-    return () => { revision.current++; uploads.current++; };
+    window.addEventListener(workflowEvent,fetchAnnouncements);
+    return () => { revision.current++; uploads.current++; window.removeEventListener(workflowEvent,fetchAnnouncements); };
   }, [fetchAnnouncements]);
 
   // Open Dialog for Create (DEFAULT ALL SELECTED)
@@ -305,6 +312,7 @@ export default function Announcement() {
       setComposeStep(1); setFormError('Choose at least one location, or choose the entire Jamaat.'); return;
     }
     if (composeStep < 2) { setFormError(''); setComposeStep(value => value + 1); return; }
+    if (!navigator.onLine) { setFormError('Reconnect to publish this announcement. Your draft is kept open.'); return; }
     submitInFlight.current = true; setSubmitting(true); setFormError('');
     try {
       const payload = {
@@ -332,6 +340,8 @@ export default function Announcement() {
       });
 
       const data = await res.json();
+      const queuedError = announcementQueuedWriteError(data);
+      if (queuedError) { setFormError(queuedError); return; }
       if (res.ok && data && data.success) {
         uploadGeneration.current++;
         setDialogOpen(false);
@@ -341,7 +351,7 @@ export default function Announcement() {
       }
     } catch (err) {
       console.error("Error submitting announcement:", err);
-      setFormError('Could not connect while saving. Your announcement is kept here. Please retry.');
+      setFormError(err.message?.startsWith('Reconnect') ? err.message : 'Reconnect to save this announcement. Your draft is kept open; it has not been published.');
     } finally {
       submitInFlight.current = false; setSubmitting(false);
     }
@@ -349,10 +359,13 @@ export default function Announcement() {
 
   const handleDelete = async () => {
     if (!canDelete || !deleteEntry || deleteInFlight.current) return;
+    if (!navigator.onLine) { setDeleteError('Reconnect to delete this announcement. The notice has not been removed.'); return; }
     deleteInFlight.current = true; setDeleting(true); setDeleteError('');
     try {
       const response = await fetch(`/announcement/delete/${deleteEntry._id}`,{method:'DELETE'});
       const result = await response.json();
+      const queuedError = announcementQueuedWriteError(result,'delete');
+      if (queuedError) { setDeleteError(queuedError); return; }
       if (!response.ok || !result?.success) throw new Error(result?.message || 'Could not delete the announcement.');
       if (viewEntry?._id === deleteEntry._id) setViewEntry(null);
       setDeleteEntry(null); await fetchAnnouncements();
@@ -405,6 +418,7 @@ export default function Announcement() {
 
   return (
     <div className="app-page space-y-6">
+      <OfflineWorkflowNotice metadata={offlineMetadata} prefix="/announcement/" />
       {/* Header Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4">
         <div>

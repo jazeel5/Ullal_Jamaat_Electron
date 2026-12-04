@@ -22,3 +22,7 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Disposable offline QA profiles contain local authentication sessions.
+/qa/offline-workflows-2026-11-17/electron-profile/
+/qa/offline-workflows-2026-11-17/integration-cache-*/

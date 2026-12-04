@@ -1,0 +1,26 @@
+
+/Users/dataqueuesystems/Documents/ullal/client/react_ejamaat/src/Screen/AuthContext.jsx
+   15:14  error    Fast refresh only works when a file only exports components. Move your React context(s) to a separate file                                                          react-refresh/only-export-components
+  143:58  error    'e' is defined but never used                                                                                                                                       no-unused-vars
+  143:61  error    Empty block statement                                                                                                                                               no-empty
+  150:56  error    'e' is defined but never used                                                                                                                                       no-unused-vars
+  150:59  error    Empty block statement                                                                                                                                               no-empty
+  175:13  error    'savedRes' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u                                                                            no-unused-vars
+  183:10  error    'isLoadingFamily' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u                                                                     no-unused-vars
+  184:10  error    'isLoadingKariyas' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u                                                                    no-unused-vars
+  185:10  error    'isLoadingMohalla' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u                                                                    no-unused-vars
+  186:10  error    'isLoadingPopulation' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u                                                                 no-unused-vars
+  192:23  error    'setIsFileExist' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u                                                                      no-unused-vars
+  193:10  error    'notFound' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u                                                                            no-unused-vars
+  193:20  error    'setNotFound' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u                                                                         no-unused-vars
+  224:6   warning  React Hook useEffect has a missing dependency: 'loadAdminDetail'. Either include it or remove the dependency array                                                  react-hooks/exhaustive-deps
+  466:6   warning  React Hook useEffect has missing dependencies: 'SyncData', 'loadAllLocalData', 'loadFile', and 'loadFreshData'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+  479:63  error    'e' is defined but never used                                                                                                                                       no-unused-vars
+  606:14  error    Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components                                      react-refresh/only-export-components
+  608:14  error    Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components                                      react-refresh/only-export-components
+
+/Users/dataqueuesystems/Documents/ullal/client/react_ejamaat/src/components/OfflineChanges.jsx
+  15:1973  error  Parsing error: Unexpected token >
+
+✖ 19 problems (17 errors, 2 warnings)
+

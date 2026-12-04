@@ -109,3 +109,21 @@ test('processed profile and marriage requests cannot issue another mutation; pen
   assert.deepEqual(sent.body.approvedFields,{houseAddress:true,mobileNumber:false});
   assert.equal(Object.hasOwn(sent.body.editedData,'form_no'),false);
 });
+test('cached request reads preserve offline metadata and queued profile/demise decisions never invent terminal records', async () => {
+  const {fetchProfileRequests,submitProfileDecision,submitDemiseDecision}=await helpers();
+  const cached={source:'cache',cachedAt:'2026-11-17T07:00:00Z',pending:[{id:'outbox',resourceId:'request',route:'/user/process-update-request/request',status:'queued'}]};
+  let metadata;
+  const records=await fetchProfileRequests(async()=>({ok:true,status:200,json:async()=>({success:true,requests:[{_id:'request',status:'Pending'}],offline:cached})}),()=>{},value=>{metadata=value;});
+  assert.equal(metadata,cached);
+  assert.equal(records[0].status,'Pending');
+  const queued={success:true,offline:{source:'queue',pending:[{id:'outbox',resourceId:'request',status:'queued'}]}};
+  const respond=async()=>({ok:true,status:202,json:async()=>queued});
+  const profile=await submitProfileDecision({_id:'request',status:'Pending',oldData:{houseAddress:'Old'},newData:{houseAddress:'New'}},{houseAddress:true},{houseAddress:'New'},respond);
+  const demise=await submitDemiseDecision('report','APPROVE','',respond);
+  for(const result of [profile,demise]) {
+    assert.equal(result.offline.source,'queue');
+    assert.equal(Object.hasOwn(result,'updateRequest'),false);
+    assert.equal(Object.hasOwn(result,'user'),false);
+    assert.equal(Object.hasOwn(result,'report'),false);
+  }
+});

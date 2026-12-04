@@ -1,4 +1,5 @@
 import { requestSearchValues } from './requestPagination.js';
+import { recordWorkflow } from './offlineWorkflow.js';
 
 const internalKeys = new Set(['_id', '__v', 'createdAt', 'updatedAt']);
 // Matches the profile-review API's allowed top-level fields. Protected record
@@ -45,7 +46,7 @@ export function profileReviewPayload(request, decisions = {}, editedData = reque
     editedData: JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(editedData).filter(([field]) => editable.includes(field))))),
   };
 }
-export const canReviewRequest = request => request?.status === 'Pending';
+export const canReviewRequest = request => request?.status === 'Pending' && !recordWorkflow(request);
 
 export function profileReviewDraft(request) {
   const draft = profileReviewPayload(request);

@@ -29,6 +29,33 @@ export const AuthProvider = ({ children }) => {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [toastMessage, setShowToastMessage] = useState("");
   const [showToast, setShowToast] = useState(false);
+  const [workflowState,setWorkflowState] = useState({pending:[],syncing:false,online:null});
+  const syncRequestWorkflows = async () => {
+    if(!window.requestWorkflows) return;
+    const state=await window.requestWorkflows.sync();
+    if(state) setWorkflowState(state);
+    return state;
+  };
+  const discardRequestWorkflow = async id => {
+    const response=await window.requestWorkflows.discard(id);
+    if(response.status!==200) throw new Error(response.data?.message || 'Could not remove the saved decision.');
+    const state=await window.requestWorkflows.status();
+    if(state) setWorkflowState(state);
+  };
+  useEffect(() => {
+    if(!window.requestWorkflows) return undefined;
+    let active=true;
+    const accept = state => {
+      if(!active || !state) return;
+      setWorkflowState(state);
+      window.dispatchEvent(new Event('offline-data-changed'));
+    };
+    window.requestWorkflows.status().then(accept).catch(()=>{});
+    const remove=window.requestWorkflows.onState(accept);
+    const reconnect=()=>{window.requestWorkflows.sync().then(accept).catch(()=>{});};
+    window.addEventListener('online',reconnect);
+    return ()=>{active=false;remove();window.removeEventListener('online',reconnect);};
+  },[isLoggedIn]);
   const browserLoader = useRef(null);
   const profileRevision = useRef(0);
   if (!browserLoader.current) browserLoader.current = createBrowserBootstrapLoader(apiFetch);
@@ -57,6 +84,7 @@ export const AuthProvider = ({ children }) => {
       setPopulation(null);
       setIsLoggedIn(false);
       setSyncing(false);
+      setWorkflowState({pending:[],syncing:false,online:null});
       setShowToast(false);
     },
   });
@@ -244,7 +272,7 @@ export const AuthProvider = ({ children }) => {
   const SyncData = async (fromhomepage) => {
     if (!isOnline) {
       setSyncing(false);
-      return;
+      return false;
     }
     if (!window.ipcRenderer) {
       setSyncing(true);
@@ -265,22 +293,30 @@ export const AuthProvider = ({ children }) => {
         setSyncing(true);
         try {
           await loadFreshData();
+          return true;
         } catch (error) {
           console.error("Error loading fresh data:", error);
           setShowToastMessage(error.message || 'Could not refresh records. Please retry.');
           setShowToast(true);
+          return false;
         } finally {
           setSyncing(false);
         }
-        return;
       }
 
       const uploadRes = await window.ipcRenderer.invoke("sync-local-data");
       if (uploadRes?.success) {
         await loadFreshData();
+        return true;
       }
+      setShowToastMessage(uploadRes?.message || 'Some local changes are still queued. Please retry.');
+      setShowToast(true);
+      return false;
     } catch (error) {
       console.error("Error during sync:", error);
+      setShowToastMessage(error.message || 'Synchronization failed. Your local changes have been kept.');
+      setShowToast(true);
+      return false;
     } finally {
       setSyncing(false);
     }
@@ -554,6 +590,9 @@ export const AuthProvider = ({ children }) => {
         toastMessage,
         SyncData,
         loadFreshData,
+        workflowState,
+        syncRequestWorkflows,
+        discardRequestWorkflow,
         logout,
         deleteAllData,
         deleteAllImages,
