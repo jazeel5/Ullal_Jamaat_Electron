@@ -7,6 +7,8 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import MarriageAidDetails, { MarriageAidApprovalSummary } from './MarriageAidDetails';
 import RequestPagination from '../UpdateRequests/RequestPagination';
+import OfflineWorkflowNotice, { OfflineWorkflowBadge } from '../UpdateRequests/OfflineWorkflowNotice';
+import { addQueuedWorkflow, canChangeWorkflowRecord, isQueuedResponse, workflowEvent } from '../../lib/offlineWorkflow';
 import DocumentPreviewDialog from '../../components/DocumentPreviewDialog';
 import { fetchMarriageAidRequests, formatAidMoney, submitAidDecision } from '../../lib/marriageAidReview';
 import { matchesRequestSearch, paginateItems } from '../../lib/requestPagination';
@@ -16,7 +18,10 @@ const dateLabel = value => value && !Number.isNaN(new Date(value).getTime()) ? n
 
 export default function MarriageAidReview() {
   const [requests, setRequests] = useState([]);
+  const [offlineMetadata, setOfflineMetadata] = useState(null);
+  const [syncMessage, setSyncMessage] = useState('');
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const canReview = selectedRequest?.status === 'Pending' && canChangeWorkflowRecord(selectedRequest,offlineMetadata,'/marriage-aid/');
   const [detailOpen, setDetailOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
@@ -35,8 +40,10 @@ export default function MarriageAidReview() {
     const revision = ++fetchRevision.current;
     setLoading(true); setLoadError('');
     try {
-      const items = await fetchMarriageAidRequests();
+      let metadata;
+      const items = await fetchMarriageAidRequests(undefined,value => { metadata = value; });
       if (fetchRevision.current === revision) {
+        setOfflineMetadata(metadata);
         setRequests(items);
         setSelectedRequest(previous => previous ? items.find(item => item._id === previous._id) || null : null);
       }
@@ -46,17 +53,27 @@ export default function MarriageAidReview() {
       if (fetchRevision.current === revision) setLoading(false);
     }
   }, []);
-  useEffect(() => { const revision = fetchRevision; fetchRequests(); return () => { revision.current++; }; }, [fetchRequests]);
+  useEffect(() => {
+    const revision = fetchRevision;
+    const onSyncChange = () => { setSyncMessage(''); fetchRequests(); };
+    fetchRequests();
+    window.addEventListener(workflowEvent,onSyncChange);
+    return () => { revision.current++; window.removeEventListener(workflowEvent,onSyncChange); };
+  }, [fetchRequests]);
   const filteredRequests = useMemo(() => requests.filter(request => (filterStatus === 'ALL' || request.status === filterStatus) && matchesRequestSearch(request, search)), [requests, filterStatus, search]);
   const pagination = paginateItems(filteredRequests, page, pageSize);
   const chooseFilter = status => { setFilterStatus(status); setPage(1); };
-  const openDecision = status => { setDialog(status); setDecisionError(''); setRejectionReason(''); };
+  const openDecision = status => { if (!canReview) return; setDialog(status); setDecisionError(''); setRejectionReason(''); };
   const processDecision = async () => {
-    if (inFlight.current || !selectedRequest) return;
+    if (inFlight.current || !canReview) return;
     inFlight.current = true; setProcessing(true); setDecisionError('');
     try {
-      await submitAidDecision(selectedRequest, dialog, rejectionReason);
+      const result = await submitAidDecision(selectedRequest, dialog, rejectionReason);
       setDialog(null); setDetailOpen(false);
+      if (isQueuedResponse(result)) {
+        setOfflineMetadata(previous => addQueuedWorkflow(previous,result,{resourceId:selectedRequest._id,route:`/marriage-aid/process/${selectedRequest._id}`}));
+        setSyncMessage('Decision saved on this desktop. Awaiting sync; the application status has not changed.');
+      } else setSyncMessage('Marriage assistance decision confirmed by the server.');
       await fetchRequests();
     } catch (error) {
       if (await refreshReviewConflict(error, fetchRequests)) {
@@ -71,6 +88,7 @@ export default function MarriageAidReview() {
       <div className="space-y-2"><h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Heart className="h-5 w-5" /></span>Marriage financial aid</h1><p className="max-w-2xl text-sm text-muted-foreground">Review household applications and supporting documents. Assistance is fixed at ₹12,000.</p></div>
       <Button variant="outline" onClick={fetchRequests} disabled={loading || processing}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</Button>
     </header>
+    <OfflineWorkflowNotice metadata={offlineMetadata} prefix="/marriage-aid/">{syncMessage && <p>{syncMessage}</p>}</OfflineWorkflowNotice>
     <Card className="overflow-hidden">
       <div className="space-y-4 border-b p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -80,11 +98,11 @@ export default function MarriageAidReview() {
         {search || filterStatus !== 'ALL' ? <Button variant="ghost" size="sm" onClick={() => { setSearch(''); chooseFilter('ALL'); }}>Clear filters</Button> : null}
       </div>
       {loadError ? <div role="alert" className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><p>{loadError}</p><Button variant="outline" size="sm" onClick={fetchRequests}>Retry</Button></div> : null}
-      {loading ? <div role="status" className="flex items-center justify-center gap-3 py-20 text-muted-foreground"><RefreshCw className="h-5 w-5 animate-spin" />Loading applications…</div> : !filteredRequests.length ? <CardContent className="space-y-2 py-16 text-center"><Heart className="mx-auto mb-4 h-8 w-8 text-primary/50" /><h2 className="font-semibold">{loadError ? 'Applications unavailable' : 'No matching applications'}</h2><p className="text-sm text-muted-foreground">{loadError ? 'Retry to load the latest applications.' : search || filterStatus !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'Applications submitted by households will appear here.'}</p></CardContent> : <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="border-b bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Bride & household</th><th className="px-5 py-3 font-medium">Groom</th><th className="px-5 py-3 font-medium">Marriage date</th><th className="px-5 py-3 font-medium">Assistance</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y">{pagination.items.map(request => <tr key={request._id} className="transition-colors hover:bg-primary/5"><td className="max-w-64 px-5 py-4"><p className="break-words font-semibold">{request.memberName}</p><p className="mt-1 break-words text-xs text-muted-foreground">{request.houseOwnerName || 'Household'} · Door {request.doorNumber || '—'}</p></td><td className="max-w-52 break-words px-5 py-4">{request.spouseName || '—'}</td><td className="whitespace-nowrap px-5 py-4 text-muted-foreground">{dateLabel(request.marriageDate)}</td><td className="whitespace-nowrap px-5 py-4 font-semibold tabular-nums">{formatAidMoney(request.requestedAmount)}</td><td className="px-5 py-4"><Badge variant="outline">{request.status}</Badge></td><td className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => { setSelectedRequest(request); setDetailOpen(true); }}>Review</Button></td></tr>)}</tbody></table></div>}
+      {loading ? <div role="status" className="flex items-center justify-center gap-3 py-20 text-muted-foreground"><RefreshCw className="h-5 w-5 animate-spin" />Loading applications…</div> : !filteredRequests.length ? <CardContent className="space-y-2 py-16 text-center"><Heart className="mx-auto mb-4 h-8 w-8 text-primary/50" /><h2 className="font-semibold">{loadError ? 'Applications unavailable' : 'No matching applications'}</h2><p className="text-sm text-muted-foreground">{loadError ? 'Retry to load the latest applications.' : search || filterStatus !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'Applications submitted by households will appear here.'}</p></CardContent> : <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="border-b bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Bride & household</th><th className="px-5 py-3 font-medium">Groom</th><th className="px-5 py-3 font-medium">Marriage date</th><th className="px-5 py-3 font-medium">Assistance</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y">{pagination.items.map(request => <tr key={request._id} className="transition-colors hover:bg-primary/5"><td className="max-w-64 px-5 py-4"><p className="break-words font-semibold">{request.memberName}</p><p className="mt-1 break-words text-xs text-muted-foreground">{request.houseOwnerName || 'Household'} · Door {request.doorNumber || '—'}</p></td><td className="max-w-52 break-words px-5 py-4">{request.spouseName || '—'}</td><td className="whitespace-nowrap px-5 py-4 text-muted-foreground">{dateLabel(request.marriageDate)}</td><td className="whitespace-nowrap px-5 py-4 font-semibold tabular-nums">{formatAidMoney(request.requestedAmount)}</td><td className="px-5 py-4"><Badge variant="outline">{request.status}</Badge><OfflineWorkflowBadge record={request} metadata={offlineMetadata} prefix="/marriage-aid/" /></td><td className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => { setSelectedRequest(request); setDetailOpen(true); }}>Review</Button></td></tr>)}</tbody></table></div>}
       {!loading && <RequestPagination pagination={pagination} disabled={processing} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />}
     </Card>
-    <Dialog open={detailOpen && !!selectedRequest} onOpenChange={open => { if (!processing) setDetailOpen(open); }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"><DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6"><DialogTitle>Review marriage assistance</DialogTitle><DialogDescription>Application details and documents in one place.</DialogDescription></DialogHeader><div className="min-h-0 overflow-y-auto p-4 sm:p-6">{selectedRequest && <MarriageAidDetails request={selectedRequest} onPreview={(url, title) => setPreview({ url, title })} />}</div><DialogFooter className="shrink-0 border-t bg-muted/20 p-4 sm:px-6"><Button variant="outline" disabled={processing} onClick={() => setDetailOpen(false)}>Close</Button>{selectedRequest?.status === 'Pending' ? <><Button variant="outline" disabled={processing} onClick={() => openDecision('Rejected')}><X className="mr-2 h-4 w-4" />Reject</Button><Button disabled={processing} onClick={() => openDecision('Approved')}><Check className="mr-2 h-4 w-4" />Approve ₹12,000</Button></> : null}</DialogFooter></DialogContent></Dialog>
+    <Dialog open={detailOpen && !!selectedRequest} onOpenChange={open => { if (!processing) setDetailOpen(open); }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"><DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6"><DialogTitle>Review marriage assistance</DialogTitle><DialogDescription>Application details and documents in one place.</DialogDescription><OfflineWorkflowBadge record={selectedRequest} metadata={offlineMetadata} prefix="/marriage-aid/" /></DialogHeader><div className="min-h-0 overflow-y-auto p-4 sm:p-6">{selectedRequest && <MarriageAidDetails request={selectedRequest} onPreview={(url, title) => setPreview({ url, title })} />}</div><DialogFooter className="shrink-0 border-t bg-muted/20 p-4 sm:px-6"><Button variant="outline" disabled={processing} onClick={() => setDetailOpen(false)}>Close</Button>{canReview ? <><Button variant="outline" disabled={processing} onClick={() => openDecision('Rejected')}><X className="mr-2 h-4 w-4" />Reject</Button><Button disabled={processing} onClick={() => openDecision('Approved')}><Check className="mr-2 h-4 w-4" />Approve ₹12,000</Button></> : null}</DialogFooter></DialogContent></Dialog>
     <DocumentPreviewDialog preview={preview} onClose={() => setPreview(null)} />
-    <Dialog open={!!dialog} onOpenChange={open => { if (!open && !processing) setDialog(null); }}><DialogContent><DialogHeader><DialogTitle>{dialog === 'Approved' ? 'Approve marriage assistance' : 'Reject marriage assistance'}</DialogTitle><DialogDescription>Review the decision before confirming.</DialogDescription></DialogHeader>{dialog === 'Approved' ? <MarriageAidApprovalSummary request={selectedRequest} /> : <div className="space-y-2"><label htmlFor="aid-rejection-reason" className="text-sm font-medium">Rejection reason</label><textarea id="aid-rejection-reason" value={rejectionReason} onChange={event => setRejectionReason(event.target.value)} disabled={processing} placeholder="Explain what needs to be corrected" className="min-h-28 w-full rounded-lg border bg-background p-3 text-sm" /><p className="text-xs text-muted-foreground">This reason will appear in the household’s request history.</p></div>}{decisionError ? <p role="alert" className="text-sm text-destructive">{decisionError}</p> : null}<DialogFooter><Button variant="outline" disabled={processing} onClick={() => setDialog(null)}>Cancel</Button><Button disabled={processing} onClick={processDecision}>{processing ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : null}Confirm {dialog === 'Approved' ? 'approval' : 'rejection'}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={!!dialog && canReview} onOpenChange={open => { if (!open && !processing) setDialog(null); }}><DialogContent><DialogHeader><DialogTitle>{dialog === 'Approved' ? 'Approve marriage assistance' : 'Reject marriage assistance'}</DialogTitle><DialogDescription>Review the decision before confirming.</DialogDescription></DialogHeader>{dialog === 'Approved' ? <MarriageAidApprovalSummary request={selectedRequest} /> : <div className="space-y-2"><label htmlFor="aid-rejection-reason" className="text-sm font-medium">Rejection reason</label><textarea id="aid-rejection-reason" value={rejectionReason} onChange={event => setRejectionReason(event.target.value)} disabled={processing} placeholder="Explain what needs to be corrected" className="min-h-28 w-full rounded-lg border bg-background p-3 text-sm" /><p className="text-xs text-muted-foreground">This reason will appear in the household’s request history.</p></div>}{decisionError ? <p role="alert" className="text-sm text-destructive">{decisionError}</p> : null}<DialogFooter><Button variant="outline" disabled={processing} onClick={() => setDialog(null)}>Cancel</Button><Button disabled={processing} onClick={processDecision}>{processing ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : null}Confirm {dialog === 'Approved' ? 'approval' : 'rejection'}</Button></DialogFooter></DialogContent></Dialog>
   </div>;
 }

@@ -9,6 +9,14 @@ test('audience summaries never label kariya-only or mohalla-only notices as the 
   assert.equal(announcementAudienceLabel({targetMohallas:['one','two']}),'2 mohallas');
   assert.equal(announcementAudienceLabel({targetKariyas:[{_id:'k'}],targetMohallas:[{_id:'m'}]}),'1 kariya · 1 mohalla');
 });
+test('an unconfirmed queued notice never produces publication or deletion success',async()=>{
+  const {announcementQueuedWriteError}=await helpers();
+  const queued={success:true,offline:{source:'queue'}};
+  assert.match(announcementQueuedWriteError(queued),/draft is kept open; it has not been published/);
+  assert.match(announcementQueuedWriteError(queued,'delete'),/notice has not been removed/);
+  assert.equal(announcementQueuedWriteError({success:true,announcement:{_id:'notice'}}),'');
+  assert.equal(announcementQueuedWriteError({success:true,offline:{source:'network'}}),'');
+});
 test('expiry and event dates remain active through their full Jamaat day', async () => {
   const { announcementIsExpired } = await helpers();
   const notice={expireDate:'2026-11-16T00:00:00Z'};

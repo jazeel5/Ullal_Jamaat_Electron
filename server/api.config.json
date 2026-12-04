@@ -1,3 +1,4 @@
 {
-  "baseUrl": "http://localhost:5002/api"
+  "baseUrl": "http://localhost:5002/api",
+  "packagedBaseUrl": "https://ullal.ejamaath.in/api"
 }

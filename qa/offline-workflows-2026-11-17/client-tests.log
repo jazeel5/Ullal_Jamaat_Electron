@@ -1,0 +1,746 @@
+
+> e-jamaat@1.0.7 test
+> node --test tests/*.test.js
+
+TAP version 13
+# Subtest: delete visibility follows server account permissions
+ok 1 - delete visibility follows server account permissions
+  ---
+  duration_ms: 4.663625
+  type: 'test'
+  ...
+# Subtest: audience summaries never label kariya-only or mohalla-only notices as the entire Jamaat
+ok 2 - audience summaries never label kariya-only or mohalla-only notices as the entire Jamaat
+  ---
+  duration_ms: 5.918791
+  type: 'test'
+  ...
+# Subtest: an unconfirmed queued notice never produces publication or deletion success
+ok 3 - an unconfirmed queued notice never produces publication or deletion success
+  ---
+  duration_ms: 0.247041
+  type: 'test'
+  ...
+# Subtest: expiry and event dates remain active through their full Jamaat day
+ok 4 - expiry and event dates remain active through their full Jamaat day
+  ---
+  duration_ms: 34.504375
+  type: 'test'
+  ...
+# Subtest: published-date filters include both endpoints in the Jamaat timezone
+ok 5 - published-date filters include both endpoints in the Jamaat timezone
+  ---
+  duration_ms: 3.442083
+  type: 'test'
+  ...
+# Subtest: all composer steps are validated before a final submission
+ok 6 - all composer steps are validated before a final submission
+  ---
+  duration_ms: 0.695667
+  type: 'test'
+  ...
+# Subtest: announcement and review requests use the same stored server session
+ok 7 - announcement and review requests use the same stored server session
+  ---
+  duration_ms: 5.621542
+  type: 'test'
+  ...
+# Subtest: API routing never forwards the session token to an unrelated origin
+ok 8 - API routing never forwards the session token to an unrelated origin
+  ---
+  duration_ms: 0.437459
+  type: 'test'
+  ...
+# Subtest: desktop request IPC keeps credentials in main and returns the queued response unchanged
+ok 9 - desktop request IPC keeps credentials in main and returns the queued response unchanged
+  ---
+  duration_ms: 33.937083
+  type: 'test'
+  ...
+# Subtest: cancelled desktop reads do not start an IPC operation
+ok 10 - cancelled desktop reads do not start an IPC operation
+  ---
+  duration_ms: 0.48425
+  type: 'test'
+  ...
+# Subtest: download failure at 6% stays visible and can be retried before explicit installation
+ok 11 - download failure at 6% stays visible and can be retried before explicit installation
+  ---
+  duration_ms: 1.507834
+  type: 'test'
+  ...
+# Subtest: concurrent menu and toolbar actions do not start duplicate checks or downloads
+ok 12 - concurrent menu and toolbar actions do not start duplicate checks or downloads
+  ---
+  duration_ms: 0.831958
+  type: 'test'
+  ...
+# Subtest: manual checks report no update and network errors support retry
+ok 13 - manual checks report no update and network errors support retry
+  ---
+  duration_ms: 0.635041
+  type: 'test'
+  ...
+# Subtest: development and portable builds explain why installation updates are unavailable
+ok 14 - development and portable builds explain why installation updates are unavailable
+  ---
+  duration_ms: 0.311125
+  type: 'test'
+  ...
+# Subtest: an installer launch error remains visible and permits a second install attempt
+ok 15 - an installer launch error remains visible and permits a second install attempt
+  ---
+  duration_ms: 1.882667
+  type: 'test'
+  ...
+# Subtest: desktop login uses the server-issued token and maps contact to phone
+ok 16 - desktop login uses the server-issued token and maps contact to phone
+  ---
+  duration_ms: 2.356833
+  type: 'test'
+  ...
+# Subtest: a rejected password never becomes a desktop session, including HTTP 200 rejection
+ok 17 - a rejected password never becomes a desktop session, including HTTP 200 rejection
+  ---
+  duration_ms: 0.363333
+  type: 'test'
+  ...
+# Subtest: network failure does not authenticate and preserves a useful error
+ok 18 - network failure does not authenticate and preserves a useful error
+  ---
+  duration_ms: 0.327875
+  type: 'test'
+  ...
+# Subtest: profile validates the same server token and strips authentication secrets
+ok 19 - profile validates the same server token and strips authentication secrets
+  ---
+  duration_ms: 0.353333
+  type: 'test'
+  ...
+# Subtest: expired or legacy tokens require login instead of returning another administrator
+ok 20 - expired or legacy tokens require login instead of returning another administrator
+  ---
+  duration_ms: 0.394125
+  type: 'test'
+  ...
+# Subtest: an absent session does not query the server or substitute an account
+ok 21 - an absent session does not query the server or substitute an account
+  ---
+  duration_ms: 1.03725
+  type: 'test'
+  ...
+# Subtest: HTTP preload creates the actual Electron-compatible household, area, population and chart shapes without changing records
+ok 22 - HTTP preload creates the actual Electron-compatible household, area, population and chart shapes without changing records
+  ---
+  duration_ms: 10.280583
+  type: 'test'
+  ...
+# Subtest: families with unknown areas and missing DOB remain visible and are never counted as a child
+ok 23 - families with unknown areas and missing DOB remain visible and are never counted as a child
+  ---
+  duration_ms: 0.78175
+  type: 'test'
+  ...
+# Subtest: valid empty data clears the lists; malformed or failed preload is an error instead of invented empty counts
+ok 24 - valid empty data clears the lists; malformed or failed preload is an error instead of invented empty counts
+  ---
+  duration_ms: 0.520334
+  type: 'test'
+  ...
+# Subtest: concurrent datasets share one authenticated preload per batch and a later sync reads fresh data
+ok 25 - concurrent datasets share one authenticated preload per batch and a later sync reads fresh data
+  ---
+  duration_ms: 6.292541
+  type: 'test'
+  ...
+# Subtest: changed sessions never share preload promises and failed requests can be retried
+ok 26 - changed sessions never share preload promises and failed requests can be retried
+  ---
+  duration_ms: 1.131791
+  type: 'test'
+  ...
+# Subtest: absent and rejected sessions produce explicit authorization errors
+ok 27 - absent and rejected sessions produce explicit authorization errors
+  ---
+  duration_ms: 1.086291
+  type: 'test'
+  ...
+# Subtest: browser identity comes from the protected profile endpoint and excludes credential fields
+ok 28 - browser identity comes from the protected profile endpoint and excludes credential fields
+  ---
+  duration_ms: 0.429833
+  type: 'test'
+  ...
+# Subtest: household wizard validates the current section without blocking optional legacy details
+ok 29 - household wizard validates the current section without blocking optional legacy details
+  ---
+  duration_ms: 7.1285
+  type: 'test'
+  ...
+# Subtest: member validation returns the exact member page for invalid data
+ok 30 - member validation returns the exact member page for invalid data
+  ---
+  duration_ms: 2.035625
+  type: 'test'
+  ...
+# Subtest: upload preparation cannot mutate the editable household or member document state
+ok 31 - upload preparation cannot mutate the editable household or member document state
+  ---
+  duration_ms: 0.465458
+  type: 'test'
+  ...
+# Subtest: offline saves resolve this household rather than the first unrelated pending record
+ok 32 - offline saves resolve this household rather than the first unrelated pending record
+  ---
+  duration_ms: 0.873167
+  type: 'test'
+  ...
+# Subtest: documents are checked before uploads or IPC writes
+ok 33 - documents are checked before uploads or IPC writes
+  ---
+  duration_ms: 0.579625
+  type: 'test'
+  ...
+# Subtest: browser requests use full authenticated API payloads and preserve document mappings without old deletion hints
+ok 34 - browser requests use full authenticated API payloads and preserve document mappings without old deletion hints
+  ---
+  duration_ms: 0.393708
+  type: 'test'
+  ...
+# Subtest: cached summary writes finish before success and failures are not accepted as truthy results
+ok 35 - cached summary writes finish before success and failures are not accepted as truthy results
+  ---
+  duration_ms: 0.701416
+  type: 'test'
+  ...
+# Subtest: valid typed numeric values and zero reach the native database as numbers without mutating the draft
+ok 36 - valid typed numeric values and zero reach the native database as numbers without mutating the draft
+  ---
+  duration_ms: 0.170625
+  type: 'test'
+  ...
+# Subtest: new households and missing optional edit values use independent blank defaults
+ok 37 - new households and missing optional edit values use independent blank defaults
+  ---
+  duration_ms: 0.374959
+  type: 'test'
+  ...
+# Subtest: browser logout removes credentials and household cache while preserving appearance and unrelated drafts
+ok 38 - browser logout removes credentials and household cache while preserving appearance and unrelated drafts
+  ---
+  duration_ms: 4.689791
+  type: 'test'
+  ...
+# Subtest: desktop logout also clears the persisted token and cached session even if IPC fails
+ok 39 - desktop logout also clears the persisted token and cached session even if IPC fails
+  ---
+  duration_ms: 0.59325
+  type: 'test'
+  ...
+# Subtest: restores the desktop token without using browser storage
+ok 40 - restores the desktop token without using browser storage
+  ---
+  duration_ms: 4.339334
+  type: 'test'
+  ...
+# Subtest: startup rejects a missing IPC handler instead of hanging
+ok 41 - startup rejects a missing IPC handler instead of hanging
+  ---
+  duration_ms: 0.404458
+  type: 'test'
+  ...
+# Subtest: an unresponsive desktop session times out
+ok 42 - an unresponsive desktop session times out
+  ---
+  duration_ms: 8.328209
+  type: 'test'
+  ...
+# Subtest: independent datasets start together and one failure does not discard successful data
+ok 43 - independent datasets start together and one failure does not discard successful data
+  ---
+  duration_ms: 1.697041
+  type: 'test'
+  ...
+# Subtest: post-save refresh reports partial failure while still loading successful datasets
+ok 44 - post-save refresh reports partial failure while still loading successful datasets
+  ---
+  duration_ms: 0.356708
+  type: 'test'
+  ...
+# Subtest: a fully successful post-save refresh resolves every required dataset
+ok 45 - a fully successful post-save refresh resolves every required dataset
+  ---
+  duration_ms: 0.195208
+  type: 'test'
+  ...
+# Subtest: already connected database returns immediately
+ok 46 - already connected database returns immediately
+  ---
+  duration_ms: 1.058333
+  type: 'test'
+  ...
+# Subtest: database connection completion cleans up both listeners
+ok 47 - database connection completion cleans up both listeners
+  ---
+  duration_ms: 0.603042
+  type: 'test'
+  ...
+# Subtest: connection errors clean up the pending connected listener
+ok 48 - connection errors clean up the pending connected listener
+  ---
+  duration_ms: 0.427375
+  type: 'test'
+  ...
+# Subtest: database wait times out and removes pending listeners
+ok 49 - database wait times out and removes pending listeners
+  ---
+  duration_ms: 6.841458
+  type: 'test'
+  ...
+# Subtest: a rejected household save keeps its identified draft and local files; restart retries without reuploading
+ok 50 - a rejected household save keeps its identified draft and local files; restart retries without reuploading
+  ---
+  duration_ms: 4.517042
+  type: 'test'
+  ...
+# Subtest: document upload failures never delete or send an incomplete household
+ok 51 - document upload failures never delete or send an incomplete household
+  ---
+  duration_ms: 4.7345
+  type: 'test'
+  ...
+# Subtest: partial sync removes only acknowledged households and preserves failed ones
+ok 52 - partial sync removes only acknowledged households and preserves failed ones
+  ---
+  duration_ms: 5.8965
+  type: 'test'
+  ...
+# Subtest: a newer household edit during upload remains queued after server acknowledgement
+ok 53 - a newer household edit during upload remains queued after server acknowledgement
+  ---
+  duration_ms: 3.975666
+  type: 'test'
+  ...
+# Subtest: administrator edits require explicit acknowledgement before removing the draft
+ok 54 - administrator edits require explicit acknowledgement before removing the draft
+  ---
+  duration_ms: 4.433708
+  type: 'test'
+  ...
+# Subtest: an administrator edit made during synchronization is not deleted by an older acknowledgement
+ok 55 - an administrator edit made during synchronization is not deleted by an older acknowledgement
+  ---
+  duration_ms: 3.111333
+  type: 'test'
+  ...
+# Subtest: simultaneous sync clicks share a single upload operation
+ok 56 - simultaneous sync clicks share a single upload operation
+  ---
+  duration_ms: 2.81975
+  type: 'test'
+  ...
+# Subtest: corrupt queue contents are preserved and never overwritten with an empty array
+ok 57 - corrupt queue contents are preserved and never overwritten with an empty array
+  ---
+  duration_ms: 2.729375
+  type: 'test'
+  ...
+# Subtest: current aid documents match the mobile form and recognise PDF links with query strings
+ok 58 - current aid documents match the mobile form and recognise PDF links with query strings
+  ---
+  duration_ms: 14.6355
+  type: 'test'
+  ...
+# Subtest: review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+ok 59 - review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+  ---
+  duration_ms: 1.002708
+  type: 'test'
+  ...
+# Subtest: approval uses the fixed read-only assistance amount and rejected decisions require a reason
+ok 60 - approval uses the fixed read-only assistance amount and rejected decisions require a reason
+  ---
+  duration_ms: 18.194416
+  type: 'test'
+  ...
+# Subtest: failed list fetches are errors rather than a misleading empty successful inbox
+ok 61 - failed list fetches are errors rather than a misleading empty successful inbox
+  ---
+  duration_ms: 0.478
+  type: 'test'
+  ...
+# Subtest: review submissions preserve server conflict messages and use the shared API route
+ok 62 - review submissions preserve server conflict messages and use the shared API route
+  ---
+  duration_ms: 0.287958
+  type: 'test'
+  ...
+# Subtest: refresh replaces the selected request with its current server record
+ok 63 - refresh replaces the selected request with its current server record
+  ---
+  duration_ms: 0.111208
+  type: 'test'
+  ...
+# Subtest: cached aid lists retain queue metadata and queued decisions do not become approved locally
+ok 64 - cached aid lists retain queue metadata and queued decisions do not become approved locally
+  ---
+  duration_ms: 0.261458
+  type: 'test'
+  ...
+# Subtest: queued review metadata blocks duplicate edits without changing a server Pending status
+ok 65 - queued review metadata blocks duplicate edits without changing a server Pending status
+  ---
+  duration_ms: 6.240666
+  type: 'test'
+  ...
+# Subtest: queued responses and cache responses remain distinct from server confirmation
+ok 66 - queued responses and cache responses remain distinct from server confirmation
+  ---
+  duration_ms: 0.8555
+  type: 'test'
+  ...
+# Subtest: failed replay keeps records blocked and queue metadata does not expose unrelated module tasks
+ok 67 - failed replay keeps records blocked and queue metadata does not expose unrelated module tasks
+  ---
+  duration_ms: 0.313458
+  type: 'test'
+  ...
+# Subtest: one unavailable review module does not hide the other submitted requests
+ok 68 - one unavailable review module does not hide the other submitted requests
+  ---
+  duration_ms: 10.421291
+  type: 'test'
+  ...
+# Subtest: a stale review conflict refreshes before returning and retains the server explanation
+ok 69 - a stale review conflict refreshes before returning and retains the server explanation
+  ---
+  duration_ms: 0.3335
+  type: 'test'
+  ...
+# Subtest: malformed or unsuccessful review responses cannot report a committed decision
+ok 70 - malformed or unsuccessful review responses cannot report a committed decision
+  ---
+  duration_ms: 0.355834
+  type: 'test'
+  ...
+# Subtest: canonical demise traces are distinguished from editable certificate requests
+ok 71 - canonical demise traces are distinguished from editable certificate requests
+  ---
+  duration_ms: 0.1065
+  type: 'test'
+  ...
+# Subtest: demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+ok 72 - demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+  ---
+  duration_ms: 0.303042
+  type: 'test'
+  ...
+# Subtest: admin profile history loads all statuses and retains legacy snapshots through status filtering
+ok 73 - admin profile history loads all statuses and retains legacy snapshots through status filtering
+  ---
+  duration_ms: 0.825166
+  type: 'test'
+  ...
+# Subtest: old servers fall back to pending requests only on404 and show a history-update warning
+ok 74 - old servers fall back to pending requests only on404 and show a history-update warning
+  ---
+  duration_ms: 0.768667
+  type: 'test'
+  ...
+# Subtest: processed profile and marriage requests cannot issue another mutation; pending snapshots retain safe decisions
+ok 75 - processed profile and marriage requests cannot issue another mutation; pending snapshots retain safe decisions
+  ---
+  duration_ms: 1.360458
+  type: 'test'
+  ...
+# Subtest: cached request reads preserve offline metadata and queued profile/demise decisions never invent terminal records
+ok 76 - cached request reads preserve offline metadata and queued profile/demise decisions never invent terminal records
+  ---
+  duration_ms: 2.465334
+  type: 'test'
+  ...
+# Subtest: desktop routing uses configured HTTPS for packaged builds and never forwards auth to another origin
+ok 77 - desktop routing uses configured HTTPS for packaged builds and never forwards auth to another origin
+  ---
+  duration_ms: 0.823375
+  type: 'test'
+  ...
+# Subtest: network inbox reads persist and reopen from disk offline without changing server status
+ok 78 - network inbox reads persist and reopen from disk offline without changing server status
+  ---
+  duration_ms: 28.0495
+  type: 'test'
+  ...
+# Subtest: offline decisions survive a service restart then synchronize exactly once with the stable ID
+ok 79 - offline decisions survive a service restart then synchronize exactly once with the stable ID
+  ---
+  duration_ms: 129.201042
+  type: 'test'
+  ...
+# Subtest: an accepted decision with a lost response replays the same ID rather than a second operation
+ok 80 - an accepted decision with a lost response replays the same ID rather than a second operation
+  ---
+  duration_ms: 101.228208
+  type: 'test'
+  ...
+# Subtest: changed request timestamps produce a preserved conflict and no remote write
+ok 81 - changed request timestamps produce a preserved conflict and no remote write
+  ---
+  duration_ms: 87.320417
+  type: 'test'
+  ...
+# Subtest: another administrator decision is never overwritten by a queued action
+ok 82 - another administrator decision is never overwritten by a queued action
+  ---
+  duration_ms: 82.224875
+  type: 'test'
+  ...
+# Subtest: a temporary server outage serves saved reads but does not accept the outage as a new snapshot
+ok 83 - a temporary server outage serves saved reads but does not accept the outage as a new snapshot
+  ---
+  duration_ms: 11.812083
+  type: 'test'
+  ...
+# Subtest: first sign-in cannot use offline records until the account is verified against this API
+ok 84 - first sign-in cannot use offline records until the account is verified against this API
+  ---
+  duration_ms: 3.417
+  type: 'test'
+  ...
+# Subtest: authentication failure never falls back to private cache or removes the queued operation
+ok 85 - authentication failure never falls back to private cache or removes the queued operation
+  ---
+  duration_ms: 62.183667
+  type: 'test'
+  ...
+# Subtest: account switches cannot open another account cache or submit its outbox
+ok 86 - account switches cannot open another account cache or submit its outbox
+  ---
+  duration_ms: 26.625208
+  type: 'test'
+  ...
+# Subtest: announcements have cached reads but failed publishes are not presented as sent or queued
+ok 87 - announcements have cached reads but failed publishes are not presented as sent or queued
+  ---
+  duration_ms: 13.933167
+  type: 'test'
+  ...
+# Subtest: a first-time offline inbox gives a clear cache miss instead of a generic fetch failure
+ok 88 - a first-time offline inbox gives a clear cache miss instead of a generic fetch failure
+  ---
+  duration_ms: 16.048208
+  type: 'test'
+  ...
+# Subtest: manual sync probes the API again after a failed read even with an empty outbox
+ok 89 - manual sync probes the API again after a failed read even with an empty outbox
+  ---
+  duration_ms: 46.365959
+  type: 'test'
+  ...
+# Subtest: a decision still being sent cannot be discarded or sent again by automatic sync
+ok 90 - a decision still being sent cannot be discarded or sent again by automatic sync
+  ---
+  duration_ms: 51.593416
+  type: 'test'
+  ...
+# Subtest: cache and outbox survive a process restart with scoped timestamps and cloned values
+ok 91 - cache and outbox survive a process restart with scoped timestamps and cloned values
+  ---
+  duration_ms: 34.833833
+  type: 'test'
+  ...
+# Subtest: account and backend isolation prevents cache reads, outbox changes and deletions crossing sessions
+ok 92 - account and backend isolation prevents cache reads, outbox changes and deletions crossing sessions
+  ---
+  duration_ms: 97.02125
+  type: 'test'
+  ...
+# Subtest: equivalent API URLs and sorted query parameters share the same scope and cache entry
+ok 93 - equivalent API URLs and sorted query parameters share the same scope and cache entry
+  ---
+  duration_ms: 15.177417
+  type: 'test'
+  ...
+# Subtest: simultaneous identical retries persist one decision and preserve its original client reference
+ok 94 - simultaneous identical retries persist one decision and preserve its original client reference
+  ---
+  duration_ms: 245.860375
+  type: 'test'
+  ...
+# Subtest: contradictory queued decisions cannot replace each other or get silently released by a conflict
+ok 95 - contradictory queued decisions cannot replace each other or get silently released by a conflict
+  ---
+  duration_ms: 52.793333
+  type: 'test'
+  ...
+# Subtest: delivery state can change without mutating the durable original decision or its stale-data guard
+ok 96 - delivery state can change without mutating the durable original decision or its stale-data guard
+  ---
+  duration_ms: 28.284
+  type: 'test'
+  ...
+# Subtest: cache purge after authorization failure retains pending decisions in their own scope
+ok 97 - cache purge after authorization failure retains pending decisions in their own scope
+  ---
+  duration_ms: 42.666875
+  type: 'test'
+  ...
+# Subtest: route allowlists reject arbitrary writes, traversal, credentials and embedded destinations
+ok 98 - route allowlists reject arbitrary writes, traversal, credentials and embedded destinations
+  ---
+  duration_ms: 1.798542
+  type: 'test'
+  ...
+# Subtest: tokens and passwords cannot be persisted in queue bodies, guards or cache payloads
+ok 99 - tokens and passwords cannot be persisted in queue bodies, guards or cache payloads
+  ---
+  duration_ms: 3.772791
+  type: 'test'
+  ...
+# Subtest: corrupt persisted records fail closed without deleting or overwriting a pending decision
+ok 100 - corrupt persisted records fail closed without deleting or overwriting a pending decision
+  ---
+  duration_ms: 14.166958
+  type: 'test'
+  ...
+# Subtest: failed atomic save leaves the previous durable queue untouched and a later retry can proceed
+ok 101 - failed atomic save leaves the previous durable queue untouched and a later retry can proceed
+  ---
+  duration_ms: 28.934917
+  type: 'test'
+  ...
+# Subtest: durable files use owner-only permissions and opaque account/backend filenames
+ok 102 - durable files use owner-only permissions and opaque account/backend filenames
+  ---
+  duration_ms: 11.403958
+  type: 'test'
+  ...
+# Subtest: queue and file size bounds fail safely rather than dropping pending records
+ok 103 - queue and file size bounds fail safely rather than dropping pending records
+  ---
+  duration_ms: 14.478875
+  type: 'test'
+  ...
+# Subtest: pagination limits records and never invents a first result for empty filters
+ok 104 - pagination limits records and never invents a first result for empty filters
+  ---
+  duration_ms: 5.668083
+  type: 'test'
+  ...
+# Subtest: a refreshed list clamps stale pages after a request has been processed
+ok 105 - a refreshed list clamps stale pages after a request has been processed
+  ---
+  duration_ms: 0.545417
+  type: 'test'
+  ...
+# Subtest: search finds household, bride, groom and form identifiers without serializing private documents
+ok 106 - search finds household, bride, groom and form identifiers without serializing private documents
+  ---
+  duration_ms: 0.381584
+  type: 'test'
+  ...
+# Subtest: unchanged marriages do not hide ordinary profile requests in the marriage tab
+ok 107 - unchanged marriages do not hide ordinary profile requests in the marriage tab
+  ---
+  duration_ms: 3.425708
+  type: 'test'
+  ...
+# Subtest: actual spouse and demise deltas select their appropriate review lists
+ok 108 - actual spouse and demise deltas select their appropriate review lists
+  ---
+  duration_ms: 0.259042
+  type: 'test'
+  ...
+# Subtest: changed fields ignore metadata and compare structured values accurately
+ok 109 - changed fields ignore metadata and compare structured values accurately
+  ---
+  duration_ms: 0.503708
+  type: 'test'
+  ...
+# Subtest: legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+ok 110 - legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+  ---
+  duration_ms: 0.401666
+  type: 'test'
+  ...
+# Subtest: indexed searches preserve category/status matches without reading member snapshots again
+ok 111 - indexed searches preserve category/status matches without reading member snapshots again
+  ---
+  duration_ms: 0.595708
+  type: 'test'
+  ...
+# Subtest: processed drafts display recorded outcomes without granting edit permission or inventing approvals
+ok 112 - processed drafts display recorded outcomes without granting edit permission or inventing approvals
+  ---
+  duration_ms: 0.519917
+  type: 'test'
+  ...
+# Subtest: a queued or conflicted pending request is read-only until synchronization resolves
+ok 113 - a queued or conflicted pending request is read-only until synchronization resolves
+  ---
+  duration_ms: 0.293041
+  type: 'test'
+  ...
+# Subtest: failed and malformed IPC refreshes preserve the loaded cache and do not overwrite its file
+ok 114 - failed and malformed IPC refreshes preserve the loaded cache and do not overwrite its file
+  ---
+  duration_ms: 3.706833
+  type: 'test'
+  ...
+# Subtest: explicit dataset fields ignore response key order and accept genuine empty results
+ok 115 - explicit dataset fields ignore response key order and accept genuine empty results
+  ---
+  duration_ms: 1.355875
+  type: 'test'
+  ...
+# Subtest: two consecutive online saves always request two refreshes and acknowledgements do not request another
+ok 116 - two consecutive online saves always request two refreshes and acknowledgements do not request another
+  ---
+  duration_ms: 0.223542
+  type: 'test'
+  ...
+# Subtest: an older in-flight refresh cannot clear a newer save signal
+ok 117 - an older in-flight refresh cannot clear a newer save signal
+  ---
+  duration_ms: 0.1685
+  type: 'test'
+  ...
+# Subtest: queued local writes take priority over a simultaneous new-data refresh and flags always settle
+ok 118 - queued local writes take priority over a simultaneous new-data refresh and flags always settle
+  ---
+  duration_ms: 0.259708
+  type: 'test'
+  ...
+# Subtest: failed refreshes retain their signal so reconnect can retry without losing the change
+ok 119 - failed refreshes retain their signal so reconnect can retry without losing the change
+  ---
+  duration_ms: 0.28075
+  type: 'test'
+  ...
+# Subtest: an unacknowledged household upload cannot clear a pending refresh
+ok 120 - an unacknowledged household upload cannot clear a pending refresh
+  ---
+  duration_ms: 0.168084
+  type: 'test'
+  ...
+# Subtest: ordinary cached startup is not intercepted when nothing needs synchronization
+ok 121 - ordinary cached startup is not intercepted when nothing needs synchronization
+  ---
+  duration_ms: 0.094166
+  type: 'test'
+  ...
+# Subtest: release validation rejects a portable executable overwriting the setup artifact
+ok 122 - release validation rejects a portable executable overwriting the setup artifact
+  ---
+  duration_ms: 41.604625
+  type: 'test'
+  ...
+1..122
+# tests 122
+# suites 0
+# pass 122
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 874.774791

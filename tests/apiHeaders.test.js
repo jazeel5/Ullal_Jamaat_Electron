@@ -18,3 +18,21 @@ test('announcement and review requests use the same stored server session',async
 test('API routing never forwards the session token to an unrelated origin',async()=>{
  const {apiUrl}=await api();assert.throws(()=>apiUrl('https://external.example.test/collect'),/Unexpected API destination/);
 });
+test('desktop request IPC keeps credentials in main and returns the queued response unchanged',async t=>{
+ const previousWindow=globalThis.window,previousFetch=globalThis.fetch;
+ t.after(()=>{globalThis.window=previousWindow;globalThis.fetch=previousFetch;});
+ let sent;
+ const data={success:true,offline:{source:'queue',pending:{id:'decision',status:'queued'}}};
+ globalThis.window={requestWorkflows:{request:async input=>{sent=input;return {status:202,data};}},ipcRenderer:{invoke:()=>assert.fail('No renderer token read')}};
+ globalThis.fetch=()=>assert.fail('Desktop workflows use IPC');
+ const {apiFetch}=await api();
+ const response=await apiFetch('/api/marriage-aid/process/request',{method:'POST',body:'{"status":"Approved"}',headers:{'auth-token':'renderer-value'}});
+ assert.equal(response.status,202);assert.equal(response.ok,true);assert.deepEqual(await response.json(),data);
+ assert.deepEqual(sent,{route:'/marriage-aid/process/request',method:'POST',body:'{"status":"Approved"}'});
+});
+test('cancelled desktop reads do not start an IPC operation',async t=>{
+ const previousWindow=globalThis.window;t.after(()=>{globalThis.window=previousWindow;});
+ globalThis.window={requestWorkflows:{request:()=>assert.fail('Cancelled read')}};
+ const {apiFetch}=await api();const controller=new AbortController();controller.abort();
+ await assert.rejects(apiFetch('/user/update-requests',{signal:controller.signal}),{name:'AbortError'});
+});

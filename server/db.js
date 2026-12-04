@@ -3,7 +3,7 @@ require("dotenv").config({ path: require("path").join(__dirname, "../.env") });
 
 const MONGO_URI =
   process.env.MONGO_URI ||
-  "mongodb+srv://jazeel5:Admin@cluster0.oud0fml.mongodb.net/ejamaat";
+  "mongodb+srv://jazeel5:Admin@cluster0.oud0fml.mongodb.net/local_ejamaat_2";
 
 let isConnecting = false;
 

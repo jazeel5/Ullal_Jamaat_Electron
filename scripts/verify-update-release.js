@@ -3,10 +3,14 @@ const { createReadStream } = require("node:fs");
 const { readFile, stat, access } = require("node:fs/promises");
 const path = require("node:path");
 const yaml = require("js-yaml");
+const { build } = require("../package.json");
 
 async function verifyUpdateRelease(directory, version) {
   const metadata = yaml.load(await readFile(path.join(directory, "latest.yml"), "utf8"));
-  const filename = `E-Jamaat-Setup-${version}.exe`;
+  const filename = build.nsis.artifactName.replace(/\$\{version\}/g,version).replace(/\$\{ext\}/g,"exe");
+  if (path.basename(filename) !== filename || filename.includes("${") || !filename.endsWith(".exe")) {
+    throw new Error("Configure a valid NSIS installer filename before verifying the release.");
+  }
   if (metadata.version !== version || metadata.path !== filename) {
     throw new Error(`latest.yml must reference the NSIS installer ${filename} for version ${version}.`);
   }

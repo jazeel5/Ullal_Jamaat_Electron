@@ -50,6 +50,7 @@ import UserSettingsDrawer from "./UserSettingsDrawer";
 import { useTheme } from "../ThemeProvider";
 import Logo from "../Logo/Logo";
 import { AppUpdateButton } from "@/components/AppUpdates";
+import OfflineChanges from '@/components/OfflineChanges';
 
 // Storage Stats Dialog Component
 function StorageStatsDialog({ open, onOpenChange, storageStats, isLoading }) {
@@ -502,6 +503,7 @@ export default function NavBar() {
 
           {/* Right Section - Actions */}
           <div className="client-nav-actions">
+            <OfflineChanges />
             <AppUpdateButton />
             {/* Sync Status/Button */}
             {isOnline && (

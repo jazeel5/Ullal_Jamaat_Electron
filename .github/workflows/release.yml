@@ -54,8 +54,8 @@ jobs:
           tag_name: v${{ env.VERSION }}
           fail_on_unmatched_files: true
           files: |
-            dist/E-Jamaat-Setup-*.exe
-            dist/E-Jamaat-Portable-*.exe
+            dist/Ullal-Updates-Setup-*.exe
+            dist/Ullal-Updates-Portable-*.exe
             dist/latest.yml
             dist/*.blockmap
         env:

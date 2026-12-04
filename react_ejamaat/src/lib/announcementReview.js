@@ -35,3 +35,10 @@ export function announcementAudienceLabel(item) {
   if (!kariyas && !mohallas) return 'Entire Jamaat';
   return [kariyas ? `${kariyas} kariya${kariyas === 1 ? '' : 's'}` : '', mohallas ? `${mohallas} mohalla${mohallas === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
 }
+
+export function announcementQueuedWriteError(result, action = 'save') {
+  if (result?.offline?.source !== 'queue') return '';
+  return action === 'delete'
+    ? 'Reconnect to delete this announcement. The notice has not been removed.'
+    : 'Reconnect to save this announcement. Your draft is kept open; it has not been published.';
+}

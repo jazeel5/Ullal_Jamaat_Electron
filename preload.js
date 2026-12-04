@@ -1,5 +1,17 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+contextBridge.exposeInMainWorld('requestWorkflows', {
+  request: input => ipcRenderer.invoke('request-workflows:request', input),
+  status: () => ipcRenderer.invoke('request-workflows:status'),
+  sync: () => ipcRenderer.invoke('request-workflows:sync'),
+  discard: id => ipcRenderer.invoke('request-workflows:discard', id),
+  onState: callback => {
+    const listener = (_event,state) => callback(state);
+    ipcRenderer.on('request-workflows:state', listener);
+    return () => ipcRenderer.removeListener('request-workflows:state',listener);
+  },
+});
+
 
 contextBridge.exposeInMainWorld("ipcRenderer", {
   send: (channel, data) => ipcRenderer.send(channel, data),

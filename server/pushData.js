@@ -479,130 +479,50 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
-// Helper to upload a single image
-const uploadToCloudinary = async (filePath) => {
-  try {
-    if (!fs.existsSync(filePath)) return null;
-
-    const res = await cloudinary.uploader.upload(filePath, {
-      folder: "family-docs",
-    });
-    return res.secure_url;
-  } catch (error) {
-    console.error("Cloudinary upload error:", error);
-    return null;
-  }
-};
-
-const processLocalData = async (localData) => {
-  // Upload ration card doc
-  if (localData.rationCardDoc) {
-    const uploaded = await uploadToCloudinary(localData.rationCardDoc);
-    if (uploaded) {
-      fs.unlinkSync(localData.rationCardDoc); // Delete after upload
-      localData.rationCardDoc = uploaded;
-    }
-  }
-
-  // Upload Aadhaar card docs for members
-  if (Array.isArray(localData.members)) {
-    localData.members = await Promise.all(
-      localData.members.map(async (member) => {
-        if (member.aadhaarCardDoc) {
-          const uploaded = await uploadToCloudinary(member.aadhaarCardDoc);
-          if (uploaded) {
-            fs.unlinkSync(member.aadhaarCardDoc); // Delete after upload
-            member.aadhaarCardDoc = uploaded;
-          }
-        }
-
-        return {
-          ...member,
-          _id: member._id
-            ? new mongoose.Types.ObjectId(member._id)
-            : new mongoose.Types.ObjectId(),
-        };
-      })
-    );
-  }
-
-  // Convert string IDs to ObjectId
-  if (localData.kariya_id) {
-    localData.kariya_id = new mongoose.Types.ObjectId(localData.kariya_id);
-  }
-  if (localData.mohalla_id) {
-    localData.mohalla_id = new mongoose.Types.ObjectId(localData.mohalla_id);
-  }
-
-  return localData;
-};
-
-const deleteLocalResources = (jsonFilePath, localImageFolderPath) => {
-  if (fs.existsSync(jsonFilePath)) {
-    fs.unlinkSync(jsonFilePath);
-  }
-
-  if (fs.existsSync(localImageFolderPath)) {
-    fs.rmSync(localImageFolderPath, { recursive: true, force: true });
-  }
-};
-
 const { updateAdmin } = require("./getData");
+const { createLegacyQueueSync } = require("./legacyQueueSync");
 
+const comparable = value => {
+  if (value?.toHexString) return value.toHexString();
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(comparable);
+  if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().map(key => [key, comparable(value[key])]));
+  return value;
+};
+
+let synchronizeLegacyQueue;
 const SyncLocalDataToDatabase = async () => {
-  try {
-    const pendingAdminPath = path.join(
-      app.getPath("userData"),
-      "pending-admin-update.json"
-    );
-    if (fs.existsSync(pendingAdminPath)) {
-      try {
-        const pendingContent = fs.readFileSync(pendingAdminPath, "utf-8");
-        const pendingData = JSON.parse(pendingContent);
-        if (pendingData?.id && pendingData?.data) {
-          await updateAdmin(pendingData.id, pendingData.data);
+  if (!synchronizeLegacyQueue) synchronizeLegacyQueue = createLegacyQueueSync({
+    userDataDir: app.getPath("userData"),
+    cleanupDirectories: [path.join(app.getPath("userData"), "Local_Images"), path.join(app.getPath("desktop"), "Local_Images"), path.join(__dirname, "..", "Local_Image")],
+    makeId: () => new mongoose.Types.ObjectId().toString(),
+    updateAdmin,
+    upload: value => cloudinary.uploader.upload(value, { folder: "family-docs" }),
+    saveRecord: async row => {
+      if (mongoose.connection.readyState !== 1) return { success: false, message: "Database connection is not ready. The household remains queued." };
+      if (!mongoose.isValidObjectId(row._id)) return { success: false, message: "The queued household identifier is invalid." };
+      const document = JSON.parse(JSON.stringify(row));
+      for (const key of ["_id", "kariya_id", "mohalla_id", "member_id"]) {
+        if (document[key]) {
+          if (!mongoose.isValidObjectId(document[key])) return { success: false, message: `The queued ${key} is invalid.` };
+          document[key] = new mongoose.Types.ObjectId(document[key]);
         }
-        fs.unlinkSync(pendingAdminPath);
-      } catch (adminSyncErr) {
-        console.error("Error syncing pending admin profile update:", adminSyncErr);
       }
-    }
-
-    const jsonFilePath = path.join(
-      app.getPath("userData"),
-      "local-insert.json"
-    );
-    const localImageFolderPath = path.join(
-      app.getPath("desktop"),
-      "Local_Images"
-    );
-
-    if (!fs.existsSync(jsonFilePath)) {
-      return { success: true, message: "Local data file does not exist." };
-    }
-
-    const fileContent = fs.readFileSync(jsonFilePath, "utf-8");
-    const localDataArray = JSON.parse(fileContent); // Should be an array
-
-    const processedData = await Promise.all(
-      localDataArray.map((data) => processLocalData(data))
-    );
-
-    const collection = mongoose.connection.collection("users");
-    const result = await collection.insertMany(processedData);
-
-    // Cleanup
-    deleteLocalResources(jsonFilePath, localImageFolderPath);
-
-    return {
-      success: true,
-      message: "Data synced to the database successfully.",
-      result,
-    };
-  } catch (error) {
-    console.error("Error syncing local data:", error);
-    return { success: false, message: error.message };
-  }
+      for (const member of document.members || []) {
+        if (!mongoose.isValidObjectId(member._id)) return { success: false, message: "A queued family member identifier is invalid." };
+        member._id = new mongoose.Types.ObjectId(member._id);
+      }
+      const collection = mongoose.connection.collection("users");
+      // Existing remote records are never blindly overwritten by an old draft.
+      // An identical record is a successful retry after an uncertain response.
+      const result = await collection.updateOne({ _id: document._id }, { $setOnInsert: document }, { upsert: true });
+      if (result.acknowledged !== true) return { success: false, message: "The household save was not acknowledged." };
+      const current = await collection.findOne({ _id: document._id });
+      const matches = current && Object.keys(document).every(key => JSON.stringify(comparable(current[key])) === JSON.stringify(comparable(document[key])));
+      return matches ? { success: true } : { success: false, message: "This household already has different remote details. Its local draft was preserved for review." };
+    },
+  });
+  return synchronizeLegacyQueue();
 };
 
 module.exports = {

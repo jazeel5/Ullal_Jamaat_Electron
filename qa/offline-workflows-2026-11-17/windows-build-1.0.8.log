@@ -1,0 +1,122 @@
+
+> e-jamaat@1.0.8 build
+> cd react_ejamaat && npm run build && cd .. && npx electron-builder --win --x64 --publish never && npm run verify-release
+
+
+> ullal-updates@0.0.0 build
+> vite build
+
+vite v7.1.12 building for production...
+transforming...
+✓ 2622 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                  0.47 kB │ gzip:   0.30 kB
+dist/assets/index-hFUInkC0.css                 106.07 kB │ gzip:  17.35 kB
+dist/assets/check-C7PlrN7A.js                    0.30 kB │ gzip:   0.25 kB
+dist/assets/plus-HUs9d1lE.js                     0.33 kB │ gzip:   0.26 kB
+dist/assets/arrow-left-BPJEz3r2.js               0.34 kB │ gzip:   0.27 kB
+dist/assets/activity-DXT4tUu4.js                 0.41 kB │ gzip:   0.31 kB
+dist/assets/funnel-5ki8aU8b.js                   0.43 kB │ gzip:   0.32 kB
+dist/assets/calendar-D262NjQM.js                 0.43 kB │ gzip:   0.31 kB
+dist/assets/heart-Wu2JEzmT.js                    0.43 kB │ gzip:   0.32 kB
+dist/assets/image-ICehraYu.js                    0.44 kB │ gzip:   0.33 kB
+dist/assets/pen-line-B3GTwt17.js                 0.45 kB │ gzip:   0.33 kB
+dist/assets/chevron-up-Df6w7CIB.js               0.55 kB │ gzip:   0.29 kB
+dist/assets/chevron-right-BQzUWcyu.js            0.56 kB │ gzip:   0.29 kB
+dist/assets/badge-CObuAXR5.js                    1.45 kB │ gzip:   0.75 kB
+dist/assets/skeleton-i9e63SpM.js                 1.73 kB │ gzip:   0.73 kB
+dist/assets/data-table-pagination-BLtbS4AT.js    3.79 kB │ gzip:   1.43 kB
+dist/assets/OfflineWorkflowNotice-CfDlOds2.js    4.78 kB │ gzip:   2.16 kB
+dist/assets/Mohalla-DaQjj_av.js                  4.81 kB │ gzip:   1.86 kB
+dist/assets/Family-CVszz7LT.js                   6.26 kB │ gzip:   2.26 kB
+dist/assets/SingleMohalla-DdeSkZ_j.js            6.55 kB │ gzip:   2.09 kB
+dist/assets/MarriageAidReview-BNWB2E2z.js        9.01 kB │ gzip:   3.30 kB
+dist/assets/DocumentPreviewDialog-3Zq9wihZ.js   14.13 kB │ gzip:   5.22 kB
+dist/assets/SingleFamily-kKR_hBkY.js            21.44 kB │ gzip:   4.87 kB
+dist/assets/select-ChRANPIw.js                  21.80 kB │ gzip:   7.61 kB
+dist/assets/Population-KWhUpjWW.js              22.39 kB │ gzip:   5.59 kB
+dist/assets/Announcement-DhkObsSd.js            35.97 kB │ gzip:   9.99 kB
+dist/assets/UpdateRequestsReview-DNVyIVRW.js    44.79 kB │ gzip:  11.09 kB
+dist/assets/ControlFamily-M-tjZ55g.js           46.84 kB │ gzip:  11.61 kB
+dist/assets/Dashboard-BKpVuWT2.js              391.38 kB │ gzip: 112.52 kB
+dist/assets/index-HgQ-bxjG.js                  431.45 kB │ gzip: 134.86 kB
+✓ built in 2.52s
+  • electron-builder  version=25.1.8 os=27.2.0
+  • loaded configuration  file=package.json ("build" field)
+  • description is missed in the package.json  appPackageFile=/Users/dataqueuesystems/Documents/ullal/client/package.json
+  • unresolved deps  unresolved=ansi-styles nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=has-flag nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=ajvajv-formatsatomicallydebounce-fndot-propenv-pathsjson-schema-typedonetimepkg-up nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=p-try nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=builder-util-runtimejs-yamllazy-vallodash.escaperegexplodash.isequaltiny-typed-emitter nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=graceful-fs nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=graceful-fs nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=jwslodash.includeslodash.isbooleanlodash.isintegerlodash.isnumberlodash.isplainobjectlodash.isstringlodash.oncems
+                     nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules
+                     round=0
+  • executing @electron/rebuild  electronVersion=36.9.5 arch=x64 buildFromSource=false appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=36.9.5 appOutDir=dist/win-unpacked
+  • map async       taskCount=2
+  • map async       taskCount=1
+  • map async       taskCount=73
+  • unresolved deps  unresolved=ansi-styles nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=has-flag nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=ajvajv-formatsatomicallydebounce-fndot-propenv-pathsjson-schema-typedonetimepkg-up nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=p-try nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=builder-util-runtimejs-yamllazy-vallodash.escaperegexplodash.isequaltiny-typed-emitter nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=graceful-fs nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=graceful-fs nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules round=0
+  • unresolved deps  unresolved=jwslodash.includeslodash.isbooleanlodash.isintegerlodash.isnumberlodash.isplainobjectlodash.isstringlodash.oncems
+                     nodeModuleDir=/Users/dataqueuesystems/Documents/ullal/client/node_modules
+                     round=0
+  • updating asar integrity executable resource  executablePath=dist/win-unpacked/Ullal Updates.exe
+  • path doesn't exist  path=/Users/dataqueuesystems/Documents/ullal/client/public/public/logo.ico
+  • path resolved   path=/Users/dataqueuesystems/Documents/ullal/client/public/logo.ico outputFormat=ico
+  • found existing  path=/Users/dataqueuesystems/Library/Caches/electron-builder/winCodeSign/winCodeSign-2.6.0
+  • found existing  path=/Users/dataqueuesystems/Library/Caches/electron-builder/wine/wine-4.0.1-mac
+  • execute command  command=/Users/dataqueuesystems/Library/Caches/electron-builder/wine/wine-4.0.1-mac/bin/wine64 /Users/dataqueuesystems/Library/Caches/electron-builder/winCodeSign/winCodeSign-2.6.0/rcedit-x64.exe '/Users/dataqueuesystems/Documents/ullal/client/dist/win-unpacked/Ullal Updates.exe' --set-version-string FileDescription 'Ullal Updates' --set-version-string ProductName 'Ullal Updates' --set-version-string LegalCopyright 'Copyright © 2026 Ullal Updates' --set-file-version 1.0.8 --set-product-version 1.0.8.0 --set-version-string InternalName 'Ullal Updates' --set-version-string OriginalFilename '' --set-icon /Users/dataqueuesystems/Documents/ullal/client/public/logo.ico
+                     workingDirectory=
+  • command executed  executable=/Users/dataqueuesystems/Library/Caches/electron-builder/wine/wine-4.0.1-mac/bin/wine64
+                      errorOut=wine: cannot find L"C:\\windows\\system32\\winemenubuilder.exe"
+    000b:err:wineboot:ProcessRunKeys Error running cmd L"C:\\windows\\system32\\winemenubuilder.exe -a -r" (2)
+    Wine cannot find the FreeType font library.  To enable Wine to
+    use TrueType fonts please install a version of FreeType greater than
+    or equal to 2.0.5.
+    http://www.freetype.org
+    Wine cannot find the FreeType font library.  To enable Wine to
+    use TrueType fonts please install a version of FreeType greater than
+    or equal to 2.0.5.
+    http://www.freetype.org
+    Wine cannot find the FreeType font library.  To enable Wine to
+    use TrueType fonts please install a version of FreeType greater than
+    or equal to 2.0.5.
+    http://www.freetype.org
+    Wine cannot find the FreeType font library.  To enable Wine to
+    use TrueType fonts please install a version of FreeType greater than
+    or equal to 2.0.5.
+    http://www.freetype.org
+    0023:err:plugplay:runloop_thread Couldn't open IOHIDManager.
+    
+  • signing with signtool.exe  path=dist/win-unpacked/Ullal Updates.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building        target=nsis file=dist/Ullal-Updates-Setup-1.0.8.exe archs=x64 oneClick=true perMachine=false
+  • found existing  path=/Users/dataqueuesystems/Library/Caches/electron-builder/nsis/nsis-3.0.4.1
+  • signing with signtool.exe  path=dist/win-unpacked/resources/elevate.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • found existing  path=/Users/dataqueuesystems/Library/Caches/electron-builder/nsis/nsis-resources-3.4.1
+  • signing with signtool.exe  path=dist/__uninstaller-nsis-e-jamaat.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • signing with signtool.exe  path=dist/Ullal-Updates-Setup-1.0.8.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+  • building block map  blockMapFile=dist/Ullal-Updates-Setup-1.0.8.exe.blockmap
+  • building        target=portable file=dist/Ullal-Updates-Portable-1.0.8.exe archs=x64
+  • signing with signtool.exe  path=dist/Ullal-Updates-Portable-1.0.8.exe
+  • no signing info identified, signing is skipped  signHook=false cscInfo=null
+
+> e-jamaat@1.0.8 verify-release
+> node scripts/verify-update-release.js
+
+Verified update installer: Ullal-Updates-Setup-1.0.8.exe

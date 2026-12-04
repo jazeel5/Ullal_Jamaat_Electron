@@ -10,6 +10,10 @@ const path = require("path");
 const os = require("os");
 const fs = require("fs");
 const https = require("https");
+const { resolveApiBaseUrl } = require('./server/apiEndpoint');
+// Packaged desktops synchronize directly with the central API; no local Express process is required.
+const requestApiBaseUrl = resolveApiBaseUrl({ packaged: app.isPackaged });
+process.env.API_BASE_URL = requestApiBaseUrl;
 
 // A separate local profile keeps caches and pending uploads from other databases isolated.
 if (process.env.ULLAL_LOCAL_USER_DATA) {
@@ -62,6 +66,24 @@ connectDB();
 const ElectronStore = require("electron-store");
 const Store = ElectronStore.default || ElectronStore;
 const store = new Store(); // ✅ Safe way
+const { createRequestOfflineStore } = require('./server/requestOfflineStore');
+const { createRequestOfflineService } = require('./server/requestOfflineService');
+const requestOfflineStore = createRequestOfflineStore({ directory: path.join(app.getPath('userData'), 'request-workflows') });
+const requestWorkflows = createRequestOfflineService({
+  baseUrl: requestApiBaseUrl,
+  store: requestOfflineStore,
+  getToken: () => store.get('token'),
+  getVerifiedSession: () => store.get('verified_request_session'),
+  saveVerifiedSession: value => store.set('verified_request_session', value),
+  notify: state => {
+    if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('request-workflows:state', state);
+  },
+});
+const workflowSender = event => win && !win.isDestroyed() && event.sender === win.webContents;
+ipcMain.handle('request-workflows:request', (event,input) => workflowSender(event) ? requestWorkflows.request(input) : {status:403,data:{success:false,message:'Unrecognized app window.'}});
+ipcMain.handle('request-workflows:status', event => workflowSender(event) ? requestWorkflows.status() : null);
+ipcMain.handle('request-workflows:sync', event => workflowSender(event) ? requestWorkflows.sync() : null);
+ipcMain.handle('request-workflows:discard', (event,id) => workflowSender(event) ? requestWorkflows.discard(id) : null);
 
 // const isDev = require("electron-is-dev");
 const isDev = !app.isPackaged;
@@ -109,7 +131,7 @@ function createWindow() {
   }
 
   win.webContents.once("did-finish-load", () => {
-    if (!isDev) appUpdater.checkForUpdates({ manual: false });
+    if (!isDev && process.platform !== "darwin") appUpdater.checkForUpdates({ manual: false });
   });
 }
 
@@ -155,6 +177,14 @@ app.whenReady().then(() => {
   if (process.platform === "darwin") app.dock?.setIcon(path.join(__dirname, "public", "logo_mac.png"));
   createWindow();
   createApplicationMenu();
+  const retryOfflineDecisions = async () => {
+    const state = await requestWorkflows.status();
+    if (state.online === false || state.pending.some(item => item.status === 'queued')) await requestWorkflows.sync();
+  };
+  retryOfflineDecisions().catch(() => {});
+  const workflowRetryTimer = setInterval(() => retryOfflineDecisions().catch(() => {}), 30000);
+  workflowRetryTimer.unref();
+  app.once('before-quit', () => clearInterval(workflowRetryTimer));
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -556,8 +586,8 @@ ipcMain.handle("sync-local-data", async (event) => {
   try {
     const uploadRes = await SyncLocalDataToDatabase();
     return {
-      success: true,
-      message: "Data synced to the database successfully.",
+      success: uploadRes?.success === true,
+      message: uploadRes?.message || "Queued data could not be synchronized. Please retry.",
       result: uploadRes,
     };
   } catch (error) {

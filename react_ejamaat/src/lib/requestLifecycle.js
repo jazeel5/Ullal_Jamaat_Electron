@@ -1,4 +1,5 @@
 import { canReviewRequest, profileReviewPayload } from './requestReview.js';
+import { workflowMetadata } from './offlineWorkflow.js';
 
 export async function readReviewResponse(response, fallback) {
   let data;
@@ -8,7 +9,8 @@ export async function readReviewResponse(response, fallback) {
   if (!response.ok || data?.success !== true) {
     throw Object.assign(new Error(data?.message || fallback), { status: response.status });
   }
-  return data;
+  const offline = workflowMetadata(data, response);
+  return offline ? { ...data, offline } : data;
 }
 
 // Each module can remain usable when another module is unavailable.
@@ -34,13 +36,14 @@ export function isDemiseReportTrace(request) {
   return request?.newData?.requestType === 'DEMISE_REPORT';
 }
 
-export async function fetchProfileRequests(request, onWarning = () => {}) {
+export async function fetchProfileRequests(request, onWarning = () => {}, onOffline = () => {}) {
   let response = await request('/user/update-requests');
   const pendingOnly = response.status === 404;
   if (pendingOnly) response = await request('/user/pending-update-requests');
   const data = await readReviewResponse(response, 'Could not load household requests. Please retry.');
   if (!Array.isArray(data.requests)) throw new Error('The server returned an incomplete request list. Please retry.');
   if (pendingOnly) onWarning('Full request history requires a server update. Pending requests are shown.');
+  onOffline(data.offline || null);
   return data.requests.filter(item => !isDemiseReportTrace(item));
 }
 

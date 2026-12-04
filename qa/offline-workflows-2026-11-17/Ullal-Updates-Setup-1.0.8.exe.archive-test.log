@@ -1,0 +1,35 @@
+
+7-Zip (a) [64] 16.02 : Copyright (c) 1999-2016 Igor Pavlov : 2016-05-21
+p7zip Version 16.02 (locale=utf8,Utf16=on,HugeFiles=on,64 bits,8 CPUs LE)
+
+Scanning the drive for archives:
+1 file, 92840976 bytes (89 MiB)
+
+Testing archive: /Users/dataqueuesystems/Documents/ullal/client/dist/Ullal-Updates-Setup-1.0.8.exe
+
+WARNINGS:
+There are data after the end of archive
+
+--
+Path = /Users/dataqueuesystems/Documents/ullal/client/dist/Ullal-Updates-Setup-1.0.8.exe
+Type = 7z
+WARNINGS:
+There are data after the end of archive
+Offset = 184271
+Physical Size = 92256522
+Tail Size = 400183
+Headers Size = 1465
+Method = LZMA2:20 LZMA:20 BCJ2
+Solid = -
+Blocks = 74
+
+Everything is Ok
+
+Archives with Warnings: 1
+
+Warnings: 1
+Folders: 2
+Files: 74
+Size:       329656039
+Compressed: 92840976
+

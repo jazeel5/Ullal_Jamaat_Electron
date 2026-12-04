@@ -2,6 +2,8 @@ import MarriageAidDetails, { MarriageAidApprovalSummary } from '../MarriageAid/M
 import DocumentPreviewDialog from '../../components/DocumentPreviewDialog';
 import { fetchMarriageAidRequests, submitAidDecision } from '../../lib/marriageAidReview';
 import RequestPagination from './RequestPagination';
+import OfflineWorkflowNotice, { OfflineWorkflowBadge } from './OfflineWorkflowNotice';
+import { addQueuedWorkflow, canChangeWorkflowRecord, isQueuedResponse, workflowEvent } from '../../lib/offlineWorkflow';
 import { paginateItems } from '../../lib/requestPagination';
 import { canReviewRequest, changedRequestFields, filterReviewIndex, indexReviewRequests, indexUpdateRequests, previousRequestMember, profileDecisionLabel, profileReviewDraft, profileReviewFields, requestsForReviewTab } from '../../lib/requestReview';
 import { fetchProfileRequests, loadReviewInbox, readReviewResponse, refreshReviewConflict, submitDemiseDecision, submitProfileDecision } from '../../lib/requestLifecycle';
@@ -99,7 +101,10 @@ export default function UpdateRequestsReview() {
   const [updateRequests, setUpdateRequests] = useState([]);
   const [marriageAidRequests, setMarriageAidRequests] = useState([]);
   const [selectedRequest, setSelectedRequest] = useState(null);
-  const canReview = canReviewRequest(selectedRequest);
+  const [offlineMetadata, setOfflineMetadata] = useState({});
+  const selectedModule = activeTab === 'MARRIAGE_AID' ? 'Assistance' : 'Updates';
+  const selectedPrefix = activeTab === 'MARRIAGE_AID' ? '/marriage-aid/' : '/user/';
+  const canReview = canReviewRequest(selectedRequest) && canChangeWorkflowRecord(selectedRequest,offlineMetadata[selectedModule],selectedPrefix);
   const selectedChangedFields = useMemo(() => new Set(changedRequestFields(selectedRequest)), [selectedRequest]);
   const [detailOpen, setDetailOpen] = useState(false);
   const [demiseReview, setDemiseReview] = useState(null);
@@ -151,19 +156,22 @@ export default function UpdateRequestsReview() {
     const revision = ++fetchRevision.current;
     setLoading(true); setLoadError('');
     let historyNotice = '';
+    const metadata = {};
     const loadList = async (route, key) => {
       const response = await fetch(route);
       const data = await readReviewResponse(response, 'Could not load requests. Please retry.');
       if (!Array.isArray(data[key])) throw new Error('The server returned an incomplete request list. Please retry.');
+      metadata.Demise = data.offline || null;
       return data[key];
     };
     try {
       const { lists, errors } = await loadReviewInbox({
-        Updates: () => fetchProfileRequests(fetch, warning => { historyNotice = warning; }),
-        Assistance: fetchMarriageAidRequests,
+        Updates: () => fetchProfileRequests(fetch, warning => { historyNotice = warning; }, value => { metadata.Updates = value; }),
+        Assistance: () => fetchMarriageAidRequests(fetch, value => { metadata.Assistance = value; }),
         Demise: () => loadList('/demise-report/all', 'reports'),
       });
       if (fetchRevision.current !== revision) return;
+      setOfflineMetadata(previous => ({ ...previous, ...metadata }));
       if (lists.Updates) setUpdateRequests(lists.Updates);
       if (lists.Assistance) setMarriageAidRequests(lists.Assistance);
       if (lists.Demise) {
@@ -183,16 +191,23 @@ export default function UpdateRequestsReview() {
 
   useEffect(() => {
     const revision = fetchRevision;
+    const onSyncChange = () => { setSuccessMessage(''); fetchAllSubmissions(); };
     fetchAllSubmissions();
-    return () => { revision.current++; };
+    window.addEventListener(workflowEvent, onSyncChange);
+    return () => { revision.current++; window.removeEventListener(workflowEvent, onSyncChange); };
   }, [fetchAllSubmissions]);
 
   const handleProcessDemiseReport = async (reportId, action) => {
-    if (aidDecisionInFlight.current) return;
+    if (aidDecisionInFlight.current || !canChangeWorkflowRecord(demiseReview,offlineMetadata.Demise,'/demise-report/')) return;
     aidDecisionInFlight.current = true; setProcessing(true); setReviewError('');
     try {
-      await submitDemiseDecision(reportId, action, demiseRejectionReason, fetch);
+      const result = await submitDemiseDecision(reportId, action, demiseRejectionReason, fetch);
       setDemiseReview(null);
+      if (isQueuedResponse(result)) {
+        setOfflineMetadata(previous => ({...previous,Demise:addQueuedWorkflow(previous.Demise,result,{resourceId:reportId,route:`/demise-report/process/${reportId}`})}));
+        setSuccessMessage('Demise report decision saved on this desktop. Awaiting sync; the household record has not changed.');
+        await fetchAllSubmissions(); return;
+      }
       setSuccessMessage(action === 'APPROVE' ? 'Demise report approved.' : 'Demise report rejected.');
       await fetchAllSubmissions();
       try {
@@ -279,7 +294,12 @@ export default function UpdateRequestsReview() {
     if (!canReview || aidDecisionInFlight.current) return;
     aidDecisionInFlight.current = true; setProcessing(true); setReviewError('');
     try {
-      await submitProfileDecision(selectedRequest, approvedFields, editedData, fetch);
+      const result = await submitProfileDecision(selectedRequest, approvedFields, editedData, fetch);
+      if (isQueuedResponse(result)) {
+        setOfflineMetadata(previous => ({...previous,Updates:addQueuedWorkflow(previous.Updates,result,{resourceId:selectedRequest._id,route:`/user/process-update-request/${selectedRequest._id}`})}));
+        setDetailOpen(false); setSuccessMessage('Your decisions are saved on this desktop. Awaiting sync; approved changes have not been applied.');
+        await fetchAllSubmissions(); return;
+      }
       setDetailOpen(false); setSuccessMessage('Request processed. Approved changes have been saved.');
       await fetchAllSubmissions();
       try {
@@ -296,10 +316,16 @@ export default function UpdateRequestsReview() {
 
   // Both review screens use the same payload and server-error handling.
   const processAidDecision = async status => {
-    if (aidDecisionInFlight.current || !selectedRequest) return;
+    if (aidDecisionInFlight.current || !canReview) return;
     aidDecisionInFlight.current = true; setProcessing(true); setAidDecisionError('');
     try {
-      await submitAidDecision(selectedRequest, status, rejectionReasonInput);
+      const result = await submitAidDecision(selectedRequest, status, rejectionReasonInput);
+      if (isQueuedResponse(result)) {
+        setOfflineMetadata(previous => ({...previous,Assistance:addQueuedWorkflow(previous.Assistance,result,{resourceId:selectedRequest._id,route:`/marriage-aid/process/${selectedRequest._id}`})}));
+        setAidApproveDialogOpen(false); setAidRejectDialogOpen(false); setDetailOpen(false);
+        setSuccessMessage('Marriage assistance decision saved on this desktop. Awaiting sync; the application status has not changed.');
+        await fetchAllSubmissions(); return;
+      }
       setAidApproveDialogOpen(false); setAidRejectDialogOpen(false); setDetailOpen(false); setSuccessMessage('Marriage assistance request processed.');
       await fetchAllSubmissions();
     } catch (error) {
@@ -757,12 +783,14 @@ export default function UpdateRequestsReview() {
     <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5"><div className="space-y-2"><h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Layers className="h-5 w-5" /></span>Requests & verification</h1><p className="max-w-2xl text-sm text-muted-foreground">Review household changes and service applications, one request at a time.</p></div><Button variant="outline" onClick={fetchAllSubmissions} disabled={loading || processing}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</Button></header>
     {loadError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><p>{loadError}</p><Button variant="outline" size="sm" onClick={fetchAllSubmissions}>Retry</Button></div>}
     {historyWarning && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-muted-foreground">{historyWarning}</p>}
+    <OfflineWorkflowNotice metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} />
+    {activeTab === 'DEATH_CERTIFICATE' && <OfflineWorkflowNotice metadata={offlineMetadata.Demise} prefix="/demise-report/" />}
     {successMessage && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm"><p>{successMessage}</p><Button variant="ghost" size="sm" aria-label="Dismiss confirmation" onClick={() => setSuccessMessage('')}><X className="h-4 w-4" /></Button></div>}
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Request categories">{tabs.map(([key,label,count,Icon]) => <button type="button" key={key} disabled={processing} aria-pressed={activeTab === key} onClick={() => handleTabChange(key)} className={`flex min-h-20 items-center gap-3 rounded-xl border p-4 text-left transition-colors ${activeTab === key ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted/40'}`}>{React.createElement(Icon,{className:'h-5 w-5 shrink-0 text-primary'})}<span className="min-w-0 flex-1 text-sm font-medium">{label}</span><span className="rounded-full bg-muted px-2 py-1 text-xs tabular-nums">{count}</span></button>)}</div>
     <Card className="overflow-hidden"><div className="flex flex-wrap items-center gap-3 p-4 sm:p-5"><div className="relative min-w-52 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input aria-label="Search requests" placeholder="Search household, name, door or form number" value={search} onChange={event => { setSearch(event.target.value); setPage(1); setDemisePage(1); }} className="pl-9" /></div><select aria-label="Request status" value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setPage(1); setDemisePage(1); }} className="h-10 rounded-lg border bg-background px-3 text-sm">{['ALL','Pending','Approved','Partially Approved','Rejected','Processed'].map(status => <option key={status} value={status}>{status === 'ALL' ? 'All statuses' : status}</option>)}</select>{search || statusFilter !== 'ALL' ? <Button variant="ghost" onClick={() => { setSearch(''); setStatusFilter('ALL'); setPage(1); setDemisePage(1); }}>Clear filters</Button> : null}</div>
       {loading ? <div role="status" className="flex items-center justify-center gap-3 border-t py-16 text-sm text-muted-foreground"><RefreshCw className="h-5 w-5 animate-spin" />Loading requests…</div> : <>
-        {activeTab === 'DEATH_CERTIFICATE' && <section className="border-t" aria-label="Demise reports"><div className="flex items-center justify-between gap-3 px-5 py-4"><h2 className="text-sm font-semibold">Reported demises</h2><Badge variant="outline">{demisePagination.totalItems}</Badge></div>{demisePagination.totalItems ? <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead className="border-y bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Deceased member</th><th className="px-5 py-3 font-medium">Household</th><th className="px-5 py-3 font-medium">Date of death</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y">{demisePagination.items.map(report => <tr key={report._id} className="hover:bg-primary/5"><td className="px-5 py-4 font-semibold">{report.deceasedName}<p className="mt-1 text-xs font-normal text-muted-foreground">{report.relationToOwner}</p></td><td className="px-5 py-4">{report.houseOwnerName}<p className="mt-1 text-xs text-muted-foreground">Door {report.doorNumber || '—'}</p></td><td className="px-5 py-4 text-muted-foreground">{dateLabel(report.dateOfDeath)}</td><td className="px-5 py-4"><Badge variant="outline">{report.status}</Badge></td><td className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => { setDemiseReview(report); setDemiseRejectionReason(''); setReviewError(''); }}>Review</Button></td></tr>)}</tbody></table></div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No matching demise reports.</p>}<RequestPagination pagination={demisePagination} disabled={processing} onPageChange={setDemisePage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
-        {(activeTab !== 'DEATH_CERTIFICATE' || currentTabList.length > 0) && <section className="border-t" aria-label="Submitted requests">{activeTab === 'DEATH_CERTIFICATE' && <h2 className="px-5 py-4 text-sm font-semibold">Certificate update requests</h2>}{pagination.totalItems ? <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="border-b bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Household / applicant</th><th className="px-5 py-3 font-medium">Door number</th><th className="px-5 py-3 font-medium">Submitted</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y">{pagination.items.map(request => <tr key={request._id} className="hover:bg-primary/5"><td className="max-w-72 px-5 py-4"><p className="break-words font-semibold">{activeTab === 'MARRIAGE_AID' ? request.memberName : request.houseOwnerName || 'Household member'}</p><p className="mt-1 text-xs text-muted-foreground">{activeTab === 'MARRIAGE_AID' ? `Groom: ${request.spouseName || '—'}` : typeof request.mohalla_id === 'object' ? request.mohalla_id?.mohallaName : ''}</p></td><td className="px-5 py-4">{request.doorNumber || '—'}</td><td className="px-5 py-4 text-muted-foreground">{dateLabel(request.createdAt)}</td><td className="px-5 py-4"><Badge variant="outline">{request.status || 'Pending'}</Badge></td><td className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => selectRequest(request)}>{canReviewRequest(request) ? 'Review' : 'View'}</Button></td></tr>)}</tbody></table></div> : <div className="space-y-2 px-5 py-12 text-center"><CheckCircle className="mx-auto mb-3 h-8 w-8 text-primary/50" /><h2 className="text-base font-semibold">{search || statusFilter !== 'ALL' ? 'No matching requests' : 'You’re all caught up'}</h2><p className="text-sm text-muted-foreground">{search || statusFilter !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'New household submissions will appear here.'}</p></div>}<RequestPagination pagination={pagination} disabled={processing} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
+        {activeTab === 'DEATH_CERTIFICATE' && <section className="border-t" aria-label="Demise reports"><div className="flex items-center justify-between gap-3 px-5 py-4"><h2 className="text-sm font-semibold">Reported demises</h2><Badge variant="outline">{demisePagination.totalItems}</Badge></div>{demisePagination.totalItems ? <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead className="border-y bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Deceased member</th><th className="px-5 py-3 font-medium">Household</th><th className="px-5 py-3 font-medium">Date of death</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y">{demisePagination.items.map(report => <tr key={report._id} className="hover:bg-primary/5"><td className="px-5 py-4 font-semibold">{report.deceasedName}<p className="mt-1 text-xs font-normal text-muted-foreground">{report.relationToOwner}</p></td><td className="px-5 py-4">{report.houseOwnerName}<p className="mt-1 text-xs text-muted-foreground">Door {report.doorNumber || '—'}</p></td><td className="px-5 py-4 text-muted-foreground">{dateLabel(report.dateOfDeath)}</td><td className="px-5 py-4"><Badge variant="outline">{report.status}</Badge><OfflineWorkflowBadge record={report} metadata={offlineMetadata.Demise} prefix="/demise-report/" /></td><td className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => { setDemiseReview(report); setDemiseRejectionReason(''); setReviewError(''); }}>Review</Button></td></tr>)}</tbody></table></div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No matching demise reports.</p>}<RequestPagination pagination={demisePagination} disabled={processing} onPageChange={setDemisePage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
+        {(activeTab !== 'DEATH_CERTIFICATE' || currentTabList.length > 0) && <section className="border-t" aria-label="Submitted requests">{activeTab === 'DEATH_CERTIFICATE' && <h2 className="px-5 py-4 text-sm font-semibold">Certificate update requests</h2>}{pagination.totalItems ? <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm"><thead className="border-b bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-5 py-3 font-medium">Household / applicant</th><th className="px-5 py-3 font-medium">Door number</th><th className="px-5 py-3 font-medium">Submitted</th><th className="px-5 py-3 font-medium">Status</th><th className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y">{pagination.items.map(request => <tr key={request._id} className="hover:bg-primary/5"><td className="max-w-72 px-5 py-4"><p className="break-words font-semibold">{activeTab === 'MARRIAGE_AID' ? request.memberName : request.houseOwnerName || 'Household member'}</p><p className="mt-1 text-xs text-muted-foreground">{activeTab === 'MARRIAGE_AID' ? `Groom: ${request.spouseName || '—'}` : typeof request.mohalla_id === 'object' ? request.mohalla_id?.mohallaName : ''}</p></td><td className="px-5 py-4">{request.doorNumber || '—'}</td><td className="px-5 py-4 text-muted-foreground">{dateLabel(request.createdAt)}</td><td className="px-5 py-4"><Badge variant="outline">{request.status || 'Pending'}</Badge><OfflineWorkflowBadge record={request} metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} /></td><td className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => selectRequest(request)}>{canReviewRequest(request) && canChangeWorkflowRecord(request,offlineMetadata[selectedModule],selectedPrefix) ? 'Review' : 'View'}</Button></td></tr>)}</tbody></table></div> : <div className="space-y-2 px-5 py-12 text-center"><CheckCircle className="mx-auto mb-3 h-8 w-8 text-primary/50" /><h2 className="text-base font-semibold">{search || statusFilter !== 'ALL' ? 'No matching requests' : 'You’re all caught up'}</h2><p className="text-sm text-muted-foreground">{search || statusFilter !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'New household submissions will appear here.'}</p></div>}<RequestPagination pagination={pagination} disabled={processing} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
       </>}
     </Card>
     <Dialog open={detailOpen && !!selectedRequest} onOpenChange={open => { if (!processing) setDetailOpen(open); }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"><DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6"><DialogTitle>{tabs.find(item => item[0] === activeTab)?.[1] || 'Review request'}</DialogTitle><DialogDescription>{canReview ? 'Review the requested changes before applying your decision.' : 'View reviewed details and documents.'}</DialogDescription></DialogHeader><div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-6">
@@ -772,7 +800,7 @@ export default function UpdateRequestsReview() {
                 <>
                   <MarriageAidDetails request={selectedRequest} onPreview={openImageModal} />
 
-                  {selectedRequest.status === "Pending" && (
+                  {canReview && (
                     <div className="pt-4 border-t flex items-center justify-end gap-4 bg-card p-4 rounded-xl shadow-md">
                       <Button
                         size="lg"
@@ -820,9 +848,7 @@ export default function UpdateRequestsReview() {
                             • Submitted {dateLabel(selectedRequest.createdAt)}
                           </CardDescription>
                         </div>
-                        <Badge className="shrink-0 text-[10px]" variant={canReview ? 'default' : 'outline'}>
-                          {canReview ? 'Pending verification' : selectedRequest.status}
-                        </Badge>
+                        <div className="shrink-0"><Badge className="text-[10px]" variant={canReview ? 'default' : 'outline'}>{canReview ? 'Pending verification' : selectedRequest.status}</Badge><OfflineWorkflowBadge record={selectedRequest} metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} /></div>
                       </div>
                     </CardHeader>
                   </Card>
@@ -1007,12 +1033,12 @@ export default function UpdateRequestsReview() {
       <Button variant="outline" disabled={processing} onClick={() => setDetailOpen(false)}>Close</Button>
       {activeTab !== 'MARRIAGE_AID' && canReview && <Button disabled={processing || !Object.keys(approvedFields).length} onClick={handleSaveDecisions}>{processing ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Apply decisions</Button>}
     </DialogFooter></DialogContent></Dialog>
-    <Dialog open={!!demiseReview} onOpenChange={open => { if (!open && !processing) setDemiseReview(null); }}><DialogContent className="sm:max-w-2xl"><DialogHeader><DialogTitle>Review demise report</DialogTitle><DialogDescription>Household notification and supporting certificate.</DialogDescription></DialogHeader>{demiseReview && <div className="space-y-5"><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">{[['Deceased member',demiseReview.deceasedName],['Household',demiseReview.houseOwnerName],['Door number',demiseReview.doorNumber],['Date of death',dateLabel(demiseReview.dateOfDeath)],['Relation',demiseReview.relationToOwner],['Status',demiseReview.status]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value || 'Not provided'}</dd></div>)}</dl>{demiseReview.causeOrNotes && <div className="rounded-xl border bg-muted/20 p-4"><h3 className="mb-2 text-xs text-muted-foreground">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{demiseReview.causeOrNotes}</p></div>}{demiseReview.deathCertificateDoc ? <Button variant="outline" onClick={() => openImageModal(demiseReview.deathCertificateDoc,'Death certificate')}><Eye className="mr-2 h-4 w-4" />View certificate</Button> : <p className="text-sm text-muted-foreground">No optional certificate attached.</p>}{demiseReview.status === 'Pending' && <div className="space-y-2"><label htmlFor="demise-rejection-note" className="text-sm font-medium">Rejection note <span className="font-normal text-muted-foreground">(optional)</span></label><textarea id="demise-rejection-note" value={demiseRejectionReason} onChange={event => setDemiseRejectionReason(event.target.value)} maxLength={2000} disabled={processing} placeholder="Explain any correction the household needs to make" className="min-h-20 w-full rounded-lg border bg-background p-3 text-sm" /><p className="text-xs text-muted-foreground">Sent to the household if you reject this report. {demiseRejectionReason.length}/2,000</p></div>}{reviewError && <p role="alert" className="text-sm text-destructive">{reviewError}</p>}</div>}<DialogFooter><Button variant="outline" disabled={processing} onClick={() => setDemiseReview(null)}>Close</Button>{demiseReview?.status === 'Pending' && <><Button variant="outline" disabled={processing} onClick={() => handleProcessDemiseReport(demiseReview._id,'REJECT')}>Reject</Button><Button disabled={processing} onClick={() => handleProcessDemiseReport(demiseReview._id,'APPROVE')}>{processing && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}Approve report</Button></>}</DialogFooter></DialogContent></Dialog>
+    <Dialog open={!!demiseReview} onOpenChange={open => { if (!open && !processing) setDemiseReview(null); }}><DialogContent className="sm:max-w-2xl"><DialogHeader><DialogTitle>Review demise report</DialogTitle><DialogDescription>Household notification and supporting certificate.</DialogDescription><OfflineWorkflowBadge record={demiseReview} metadata={offlineMetadata.Demise} prefix="/demise-report/" /></DialogHeader>{demiseReview && <div className="space-y-5"><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">{[['Deceased member',demiseReview.deceasedName],['Household',demiseReview.houseOwnerName],['Door number',demiseReview.doorNumber],['Date of death',dateLabel(demiseReview.dateOfDeath)],['Relation',demiseReview.relationToOwner],['Status',demiseReview.status]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value || 'Not provided'}</dd></div>)}</dl>{demiseReview.causeOrNotes && <div className="rounded-xl border bg-muted/20 p-4"><h3 className="mb-2 text-xs text-muted-foreground">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{demiseReview.causeOrNotes}</p></div>}{demiseReview.deathCertificateDoc ? <Button variant="outline" onClick={() => openImageModal(demiseReview.deathCertificateDoc,'Death certificate')}><Eye className="mr-2 h-4 w-4" />View certificate</Button> : <p className="text-sm text-muted-foreground">No optional certificate attached.</p>}{demiseReview.status === 'Pending' && canChangeWorkflowRecord(demiseReview,offlineMetadata.Demise,'/demise-report/') && <div className="space-y-2"><label htmlFor="demise-rejection-note" className="text-sm font-medium">Rejection note <span className="font-normal text-muted-foreground">(optional)</span></label><textarea id="demise-rejection-note" value={demiseRejectionReason} onChange={event => setDemiseRejectionReason(event.target.value)} maxLength={2000} disabled={processing} placeholder="Explain any correction the household needs to make" className="min-h-20 w-full rounded-lg border bg-background p-3 text-sm" /><p className="text-xs text-muted-foreground">Sent to the household if you reject this report. {demiseRejectionReason.length}/2,000</p></div>}{reviewError && <p role="alert" className="text-sm text-destructive">{reviewError}</p>}</div>}<DialogFooter><Button variant="outline" disabled={processing} onClick={() => setDemiseReview(null)}>Close</Button>{demiseReview?.status === 'Pending' && canChangeWorkflowRecord(demiseReview,offlineMetadata.Demise,'/demise-report/') && <><Button variant="outline" disabled={processing} onClick={() => handleProcessDemiseReport(demiseReview._id,'REJECT')}>Reject</Button><Button disabled={processing} onClick={() => handleProcessDemiseReport(demiseReview._id,'APPROVE')}>{processing && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}Approve report</Button></>}</DialogFooter></DialogContent></Dialog>
 
       <DocumentPreviewDialog preview={previewImage ? { url: previewImage, title: previewTitle } : null} onClose={() => setPreviewImage(null)} />
 
       {/* Marriage Aid Approve Modal */}
-      <Dialog open={aidApproveDialogOpen} onOpenChange={open => { if (!processing) setAidApproveDialogOpen(open); }}>
+      <Dialog open={aidApproveDialogOpen && canReview} onOpenChange={open => { if (!processing) setAidApproveDialogOpen(open); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-emerald-600">
@@ -1031,7 +1057,7 @@ export default function UpdateRequestsReview() {
       </Dialog>
 
       {/* Marriage Aid Reject Modal */}
-      <Dialog open={aidRejectDialogOpen} onOpenChange={open => { if (!processing) setAidRejectDialogOpen(open); }}>
+      <Dialog open={aidRejectDialogOpen && canReview} onOpenChange={open => { if (!processing) setAidRejectDialogOpen(open); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-red-600">

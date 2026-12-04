@@ -1,0 +1,166 @@
+TAP version 13
+# Subtest: current aid documents match the mobile form and recognise PDF links with query strings
+ok 1 - current aid documents match the mobile form and recognise PDF links with query strings
+  ---
+  duration_ms: 8.566958
+  type: 'test'
+  ...
+# Subtest: review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+ok 2 - review reuses saved applicant and bride Aadhaar without guessing ambiguous identities
+  ---
+  duration_ms: 0.735708
+  type: 'test'
+  ...
+# Subtest: approval uses the fixed read-only assistance amount and rejected decisions require a reason
+ok 3 - approval uses the fixed read-only assistance amount and rejected decisions require a reason
+  ---
+  duration_ms: 26.899208
+  type: 'test'
+  ...
+# Subtest: failed list fetches are errors rather than a misleading empty successful inbox
+ok 4 - failed list fetches are errors rather than a misleading empty successful inbox
+  ---
+  duration_ms: 0.386291
+  type: 'test'
+  ...
+# Subtest: review submissions preserve server conflict messages and use the shared API route
+ok 5 - review submissions preserve server conflict messages and use the shared API route
+  ---
+  duration_ms: 0.234625
+  type: 'test'
+  ...
+# Subtest: refresh replaces the selected request with its current server record
+ok 6 - refresh replaces the selected request with its current server record
+  ---
+  duration_ms: 0.092916
+  type: 'test'
+  ...
+# Subtest: cached aid lists retain queue metadata and queued decisions do not become approved locally
+ok 7 - cached aid lists retain queue metadata and queued decisions do not become approved locally
+  ---
+  duration_ms: 0.223917
+  type: 'test'
+  ...
+# Subtest: queued review metadata blocks duplicate edits without changing a server Pending status
+ok 8 - queued review metadata blocks duplicate edits without changing a server Pending status
+  ---
+  duration_ms: 4.750708
+  type: 'test'
+  ...
+# Subtest: queued responses and cache responses remain distinct from server confirmation
+ok 9 - queued responses and cache responses remain distinct from server confirmation
+  ---
+  duration_ms: 0.304
+  type: 'test'
+  ...
+# Subtest: failed replay keeps records blocked and queue metadata does not expose unrelated module tasks
+ok 10 - failed replay keeps records blocked and queue metadata does not expose unrelated module tasks
+  ---
+  duration_ms: 0.157209
+  type: 'test'
+  ...
+# Subtest: one unavailable review module does not hide the other submitted requests
+ok 11 - one unavailable review module does not hide the other submitted requests
+  ---
+  duration_ms: 5.728375
+  type: 'test'
+  ...
+# Subtest: a stale review conflict refreshes before returning and retains the server explanation
+ok 12 - a stale review conflict refreshes before returning and retains the server explanation
+  ---
+  duration_ms: 0.316083
+  type: 'test'
+  ...
+# Subtest: malformed or unsuccessful review responses cannot report a committed decision
+ok 13 - malformed or unsuccessful review responses cannot report a committed decision
+  ---
+  duration_ms: 0.627958
+  type: 'test'
+  ...
+# Subtest: canonical demise traces are distinguished from editable certificate requests
+ok 14 - canonical demise traces are distinguished from editable certificate requests
+  ---
+  duration_ms: 0.121042
+  type: 'test'
+  ...
+# Subtest: demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+ok 15 - demise review sends the optional bounded rejection note to the canonical endpoint only for rejection
+  ---
+  duration_ms: 0.541416
+  type: 'test'
+  ...
+# Subtest: admin profile history loads all statuses and retains legacy snapshots through status filtering
+ok 16 - admin profile history loads all statuses and retains legacy snapshots through status filtering
+  ---
+  duration_ms: 0.658709
+  type: 'test'
+  ...
+# Subtest: old servers fall back to pending requests only on404 and show a history-update warning
+ok 17 - old servers fall back to pending requests only on404 and show a history-update warning
+  ---
+  duration_ms: 0.431167
+  type: 'test'
+  ...
+# Subtest: processed profile and marriage requests cannot issue another mutation; pending snapshots retain safe decisions
+ok 18 - processed profile and marriage requests cannot issue another mutation; pending snapshots retain safe decisions
+  ---
+  duration_ms: 0.519041
+  type: 'test'
+  ...
+# Subtest: cached request reads preserve offline metadata and queued profile/demise decisions never invent terminal records
+ok 19 - cached request reads preserve offline metadata and queued profile/demise decisions never invent terminal records
+  ---
+  duration_ms: 1.015375
+  type: 'test'
+  ...
+# Subtest: unchanged marriages do not hide ordinary profile requests in the marriage tab
+ok 20 - unchanged marriages do not hide ordinary profile requests in the marriage tab
+  ---
+  duration_ms: 4.163958
+  type: 'test'
+  ...
+# Subtest: actual spouse and demise deltas select their appropriate review lists
+ok 21 - actual spouse and demise deltas select their appropriate review lists
+  ---
+  duration_ms: 0.300667
+  type: 'test'
+  ...
+# Subtest: changed fields ignore metadata and compare structured values accurately
+ok 22 - changed fields ignore metadata and compare structured values accurately
+  ---
+  duration_ms: 0.454083
+  type: 'test'
+  ...
+# Subtest: legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+ok 23 - legacy full snapshots explicitly reject unchanged stored fields without overwriting chosen decisions
+  ---
+  duration_ms: 0.672791
+  type: 'test'
+  ...
+# Subtest: indexed searches preserve category/status matches without reading member snapshots again
+ok 24 - indexed searches preserve category/status matches without reading member snapshots again
+  ---
+  duration_ms: 1.409125
+  type: 'test'
+  ...
+# Subtest: processed drafts display recorded outcomes without granting edit permission or inventing approvals
+ok 25 - processed drafts display recorded outcomes without granting edit permission or inventing approvals
+  ---
+  duration_ms: 0.489083
+  type: 'test'
+  ...
+# Subtest: a queued or conflicted pending request is read-only until synchronization resolves
+ok 26 - a queued or conflicted pending request is read-only until synchronization resolves
+  ---
+  duration_ms: 0.293208
+  type: 'test'
+  ...
+1..26
+# tests 26
+# suites 0
+# pass 26
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 83.147667
