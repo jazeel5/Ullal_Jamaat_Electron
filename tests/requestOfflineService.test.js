@@ -19,6 +19,7 @@ async function fixture(t){
   if(state.serverError)return {status:503,json:async()=>({success:false,message:'Maintenance'})};
   if(route==='/member/profile')return {status:200,json:async()=>({success:true,member:{_id:'fixture-admin',role:'super_admin',passwordHash:'never-cache'}})};
   if(options.method==='GET')return {status:200,json:async()=>({success:true,requests:[state.record],reports:[],announcements:[]})};
+  if(state.postServerError)return {status:503,json:async()=>({success:false,message:'Temporary write failure'})};
   const body=JSON.parse(options.body);state.posts.push(body);
   if(state.record.clientDecisionId===body.clientDecisionId)return {status:200,json:async()=>({success:true,replayed:true})};
   if(state.record.status!=='Pending'||state.record.updatedAt!==body.expectedUpdatedAt)return {status:409,json:async()=>({success:false,message:'Another administrator reviewed this request.'})};
@@ -102,6 +103,21 @@ test('manual sync probes the API again after a failed read even with an empty ou
  const {state,service}=await fixture(t);await service.request({route:'/user/update-requests'});state.offline=true;await service.request({route:'/user/update-requests'});
  state.offline=false;state.record={...state.record,status:'Rejected'};await service.sync();
  assert.equal((await service.request({route:'/user/update-requests'})).data.requests[0].status,'Rejected');
+});
+test('a successful inbox refresh cannot mask a queued write failure',async t=>{
+ const {state,service}=await fixture(t);
+ await service.request({route:'/user/update-requests'});
+ state.offline=true;
+ assert.equal((await decide(service)).status,202);
+ state.offline=false;
+ state.postServerError=true;
+ const failed=await service.sync();
+ assert.equal(failed.pending.length,1);
+ assert.match(failed.lastError,/remains queued/);
+ state.postServerError=false;
+ const synced=await service.sync();
+ assert.equal(synced.pending.length,0);
+ assert.equal(synced.lastError,'');
 });
 test('a decision still being sent cannot be discarded or sent again by automatic sync',async t=>{
  const {state,service,options}=await fixture(t);await service.request({route:'/user/update-requests'});

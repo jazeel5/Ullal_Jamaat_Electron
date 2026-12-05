@@ -9,8 +9,9 @@ const {
 const path = require("path");
 const os = require("os");
 const fs = require("fs");
-const https = require("https");
 const { resolveApiBaseUrl } = require('./server/apiEndpoint');
+const { createDocumentSync } = require('./server/documentSync');
+const { legacyQueueStatus } = require('./server/legacyQueueSync');
 // Packaged desktops synchronize directly with the central API; no local Express process is required.
 const requestApiBaseUrl = resolveApiBaseUrl({ packaged: app.isPackaged });
 process.env.API_BASE_URL = requestApiBaseUrl;
@@ -371,59 +372,16 @@ const validFileNames = [
   "Population",
 ];
 
-const delay = (ms) => new Promise((res) => setTimeout(res, ms));
 function showNotification(title, body) {
   new Notification({ title, body }).show();
 }
 
-async function downloadDocs(docsArray, limit = Infinity) {
-  // const desktopDir = path.join(os.homedir(), "Desktop");
-  // const saveFolder = path.join(desktopDir, "JamaatDoc");
-  const userDataPath = path.join(app.getPath("userData"));
-  const saveFolder = path.join(userDataPath, "JamaatDoc");
-
-  if (!fs.existsSync(saveFolder)) {
-    fs.mkdirSync(saveFolder, { recursive: true });
-  }
-  showNotification("Document Sync", "Download started...");
-  for (const { url } of docsArray) {
-  // for (const { url } of docsArray.slice(0, 2)) {
-    try {
-      const relativePath = new URL(url).pathname.split("/upload/")[1];
-      if (!relativePath) continue;
-      const sanitizedFileName = relativePath.replace(/\//g, "_");
-      const fullLocalPath = path.join(saveFolder, sanitizedFileName);
-
-      // Check if file exists already
-      if (fs.existsSync(fullLocalPath)) {
-        continue; // Skip to next file
-      }
-
-      await new Promise((resolve) => {
-        const file = fs.createWriteStream(fullLocalPath);
-        https
-          .get(url, (response) => {
-            response.pipe(file);
-            file.on("finish", () => {
-              file.close();
-              resolve();
-            });
-          })
-          .on("error", () => {
-            fs.unlink(fullLocalPath, () => {});
-            resolve();
-          });
-      });
-
-      await delay(500);
-    } catch (e) {
-      console.error(e.message);
-    }
-  }
-
-  showNotification("Document Sync", "Documents synced successfully!");
-  console.log("Sync done ..........");
-}
+const syncDocuments = createDocumentSync({
+  directory: path.join(app.getPath("userData"), "JamaatDoc"),
+  notify: ({ saved, failed }) => showNotification("Document sync", failed
+    ? `${saved} downloaded. ${failed} could not be downloaded and will be retried.`
+    : `${saved} ${saved === 1 ? "document" : "documents"} available offline.`),
+});
 
 function handleFamilyDetail(parsedData) {
   if (!parsedData || !Array.isArray(parsedData) || parsedData.length === 0) {
@@ -452,7 +410,9 @@ function handleFamilyDetail(parsedData) {
   });
   // console.log("All collected docs:", allDocs);
   // Next step: download these docs to desktop/JamaatDoc folder
-  downloadDocs(allDocs);
+  syncDocuments(allDocs.map(doc => doc.url)).catch(() => {
+    showNotification("Document sync", "Could not save documents for offline use.");
+  });
 }
 
 ipcMain.on("check-file-exists-sync", (event, fullPath) => {
@@ -564,6 +524,19 @@ ipcMain.handle("local-save-json", async (event, { fileName, data }) => {
       existingData = JSON.parse(fileContent);
     }
 
+    if (fileName === "local-insert") {
+      const queuedById = new Map(existingData.map(item => [item._id, item]));
+      for (const item of data) {
+        const queued = queuedById.get(item._id);
+        if (!queued) continue;
+        if (Object.hasOwn(queued, "_legacyExpectedUpdatedAt")) {
+          item._legacyExpectedUpdatedAt = queued._legacyExpectedUpdatedAt;
+        } else {
+          delete item._legacyExpectedUpdatedAt;
+        }
+      }
+    }
+
     // Remove existing items with the same _id
     const newIds = data.map((item) => item._id);
     existingData = existingData.filter((item) => !newIds.includes(item._id));
@@ -581,7 +554,8 @@ ipcMain.handle("local-save-json", async (event, { fileName, data }) => {
   }
 });
 
-// New API to check for local JSON and upload data to the database if available
+ipcMain.handle("legacy-sync-status", () => legacyQueueStatus(app.getPath("userData")));
+
 ipcMain.handle("sync-local-data", async (event) => {
   try {
     const uploadRes = await SyncLocalDataToDatabase();

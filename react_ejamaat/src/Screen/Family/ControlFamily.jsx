@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { apiFetch } from '../../lib/apiClient';
-import { prepareHouseholdSubmission, validateHouseholdDraft, emptyHouseholdMember, emptyHouseholdDraft, householdDocumentError, savedHouseholdRecord, assertHouseholdSaved, createOfflineHouseholdId, householdApiRequest, saveHouseholdCacheFiles } from '../../lib/clientHouseholdForm';
+import { prepareHouseholdSubmission, validateHouseholdDraft, emptyHouseholdMember, emptyHouseholdDraft, householdDocumentError, savedHouseholdRecord, assertHouseholdSaved, createOfflineHouseholdId, householdApiRequest, saveHouseholdCacheFiles, householdPopulationRows, cachedHouseholdMemberId, replaceCachedHouseholdRows } from '../../lib/clientHouseholdForm';
 import { useNavigate, useParams } from "react-router-dom";
 import { useGlobalContext } from "../AuthContext";
 
@@ -104,7 +104,7 @@ export default function ControlFamily() {
         (found?.members || found?.member || []).map((member,index) => ({
           ...member,
           relationToOwner: member.relationToOwner || (index === 0 ? 'Family Head' : ''),
-          _id: Array.isArray(member._id) ? member._id[0] : member._id,
+          _id: cachedHouseholdMemberId(member, index),
         }));
 
       let familyDetail = {
@@ -424,10 +424,11 @@ export default function ControlFamily() {
           try {
             const uploadRes = await ipcRenderer.invoke("local-save-json", {
               fileName: "local-insert",
-              data: submissionData,
+              data: { ...submissionData, _legacyExpectedUpdatedAt: userData.updatedAt ?? null },
             });
 
             const savedRecord=savedHouseholdRecord(uploadRes,submissionData._id);
+            window.dispatchEvent(new Event("legacy-queue-changed"));
             persistedOffline.current=true; setOfflineSaved(true);
             setResponse('Household saved on this desktop and queued for synchronization.');
             if (savedRecord) {
@@ -446,20 +447,8 @@ export default function ControlFamily() {
 
               const memberData = submissionData.members;
 
-              const newPopulation = {
-                _id: FullData?._id,
-                member: memberData,
-                familyData: { ...FullData, members: undefined },
-              };
-
-              let updatedPopulation = [...population].filter(
-                (p) => p.familyData?._id !== family_id
-              );
-              updatedPopulation.push(newPopulation);
-
-              let updatedFamily = [...allfamily].filter(
-                (f) => f.familyData?._id !== family_id
-              );
+              const updatedPopulation = replaceCachedHouseholdRows(population, savedRecord._id,
+                householdPopulationRows({ ...FullData, members: undefined }, memberData));
 
               const academicEducationCounts = [];
               const disablityCounts = [];
@@ -511,7 +500,7 @@ export default function ControlFamily() {
                 _id: FullData?._id,
               };
 
-              updatedFamily.push(newFamily);
+              const updatedFamily = replaceCachedHouseholdRows(allfamily, savedRecord._id, [newFamily]);
 
               const TotaldisablityCounts = combineAndGroup(
                 disablityCounts,
@@ -610,7 +599,7 @@ export default function ControlFamily() {
                   "electricity"
                 ),
                 familyCount: selectedMohalla?.familyCount,
-                familyDetail: submissionData,
+                familyDetail: replaceCachedHouseholdRows(selectedMohalla?.familyDetail, savedRecord._id, [submissionData]),
                 generalEducationCount: combineAndGroup(
                   academicEducationCounts,
                   selectedMohalla?.generalEducationCount,
@@ -746,6 +735,7 @@ export default function ControlFamily() {
             });
 
             const savedRecord=savedHouseholdRecord(uploadRes,submissionData._id);
+            window.dispatchEvent(new Event("legacy-queue-changed"));
             persistedOffline.current=true; setOfflineSaved(true);
             setResponse('Household saved on this desktop and queued for synchronization.');
             if (savedRecord) {
@@ -756,14 +746,8 @@ export default function ControlFamily() {
               delete FullData?.members;
               let memberData = submissionData.members;
 
-              let newPopulation = {
-                _id: FullData?._id,
-                member: memberData,
-                familyData: FullData,
-              };
-
-              let updatedPopulation = [...population];
-              updatedPopulation.push(newPopulation);
+              const updatedPopulation = replaceCachedHouseholdRows(population, savedRecord._id,
+                householdPopulationRows(FullData, memberData));
               await setPopulation(updatedPopulation);
 
               let academicEducationCounts = [];
@@ -826,8 +810,7 @@ export default function ControlFamily() {
                 _id: FullData?._id,
               };
 
-              let updatedFamily = [...allfamily];
-              updatedFamily.push(newFamily);
+              const updatedFamily = replaceCachedHouseholdRows(allfamily, savedRecord._id, [newFamily]);
               await setAllFamily(updatedFamily);
 
               const TotaldisablityCounts = combineAndGroup(
@@ -926,7 +909,7 @@ export default function ControlFamily() {
                   "electricity"
                 ),
                 familyCount: (selectedMohalla?.familyCount || 0) + 1,
-                familyDetail: submissionData,
+                familyDetail: replaceCachedHouseholdRows(selectedMohalla?.familyDetail, savedRecord._id, [submissionData]),
                 generalEducationCount: combineAndGroup(
                   academicEducationCounts,
                   selectedMohalla?.generalEducationCount || [],

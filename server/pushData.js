@@ -9,6 +9,12 @@ require("dotenv").config(); // load .env variables
 
 const { app } = require("electron");
 
+function stripHouseholdMetadata(document) {
+  for (const key of ["updatedAt", "createdAt", "__v", "fcmToken", "otp", "otpExpires", "_legacyExpectedUpdatedAt"]) {
+    delete document[key];
+  }
+}
+
 // const AddOrUpdateFamily = async (data) => {
 //   try {
 //     console.log(data, "data");
@@ -252,6 +258,8 @@ const AddOrUpdateFamily = async (data) => {
       // ✅ Create a copy of data WITHOUT _id for updating
       const updateData = { ...data };
       delete updateData._id; // Remove _id from update
+      stripHouseholdMetadata(updateData);
+      updateData.updatedAt = new Date();
 
       // console.log("Update data (without _id):", updateData);
 
@@ -268,7 +276,7 @@ const AddOrUpdateFamily = async (data) => {
       // console.log("FindOneAndUpdate result:", result);
 
       // ✅ Check result.value OR result (depending on driver version)
-      const updatedDoc = result.value || result;
+      const updatedDoc = result?.value || result;
 
       if (updatedDoc) {
         // console.log("Document updated successfully:", updatedDoc._id);
@@ -293,6 +301,8 @@ const AddOrUpdateFamily = async (data) => {
 
       const insertData = { ...data };
       delete insertData._id;
+      stripHouseholdMetadata(insertData);
+      insertData.createdAt = insertData.updatedAt = new Date();
 
       const result = await collection.insertOne(insertData);
 
@@ -502,6 +512,9 @@ const SyncLocalDataToDatabase = async () => {
       if (mongoose.connection.readyState !== 1) return { success: false, message: "Database connection is not ready. The household remains queued." };
       if (!mongoose.isValidObjectId(row._id)) return { success: false, message: "The queued household identifier is invalid." };
       const document = JSON.parse(JSON.stringify(row));
+      const isEdit = Object.hasOwn(document, "_legacyExpectedUpdatedAt");
+      const expected = document._legacyExpectedUpdatedAt;
+      stripHouseholdMetadata(document);
       for (const key of ["_id", "kariya_id", "mohalla_id", "member_id"]) {
         if (document[key]) {
           if (!mongoose.isValidObjectId(document[key])) return { success: false, message: `The queued ${key} is invalid.` };
@@ -513,13 +526,19 @@ const SyncLocalDataToDatabase = async () => {
         member._id = new mongoose.Types.ObjectId(member._id);
       }
       const collection = mongoose.connection.collection("users");
-      // Existing remote records are never blindly overwritten by an old draft.
-      // An identical record is a successful retry after an uncertain response.
-      const result = await collection.updateOne({ _id: document._id }, { $setOnInsert: document }, { upsert: true });
-      if (result.acknowledged !== true) return { success: false, message: "The household save was not acknowledged." };
-      const current = await collection.findOne({ _id: document._id });
-      const matches = current && Object.keys(document).every(key => JSON.stringify(comparable(current[key])) === JSON.stringify(comparable(document[key])));
-      return matches ? { success: true } : { success: false, message: "This household already has different remote details. Its local draft was preserved for review." };
+      const { _id, ...fields } = document;
+      const matches = current => current && Object.keys(fields).every(key =>
+        JSON.stringify(comparable(current[key])) === JSON.stringify(comparable(fields[key])));
+      if (isEdit && (!expected || !Number.isFinite(new Date(expected).getTime()))) {
+        return { success: false, message: "This edit has no saved server version. Its local draft was kept for review." };
+      }
+      const now = new Date();
+      const result = isEdit
+        ? await collection.updateOne({ _id, updatedAt: { $in: [new Date(expected), expected] } }, { $set: { ...fields, updatedAt: now } })
+        : await collection.updateOne({ _id }, { $setOnInsert: { ...fields, createdAt: now, updatedAt: now } }, { upsert: true });
+      if (!result.acknowledged) return { success: false, message: "The household save was not acknowledged." };
+      if (result.modifiedCount || result.upsertedCount || matches(await collection.findOne({ _id }))) return { success: true };
+      return { success: false, message: "This household changed or was removed on the server. Its local draft was kept for review." };
     },
   });
   return synchronizeLegacyQueue();

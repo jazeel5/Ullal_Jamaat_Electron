@@ -329,6 +329,7 @@ const columns = [
   { key: "door", label: "Door no.", value: row => row.familyData?.doorNumber },
   { key: "address", label: "Address", value: row => row.familyData?.houseAddress, wide: true },
 ];
+const memberRowKey = row => row.rowKey;
 
 export default function Population() {
   const navigate = useNavigate();
@@ -351,7 +352,8 @@ export default function Population() {
   const changeFilter = (key, value) => {
     setSelections(previous => {
       const next = { ...previous, [key]: value };
-      if (key === "kariya" && value && previous.mohalla && !rows.some(row => row.kariya === value && row.mohalla === previous.mohalla)) {
+      if (key === "kariya" && value && previous.mohalla && !rows.some(row =>
+        normalizeSearch(row.kariya) === normalizeSearch(value) && normalizeSearch(row.mohalla) === normalizeSearch(previous.mohalla))) {
         next.mohalla = "";
       }
       return next;
@@ -373,7 +375,7 @@ export default function Population() {
           { label: "Families", value: familyCount, icon: House },
         ]} />
       <DirectoryRecords label="Members" columns={columns} records={records} total={rows.length}
-        getKey={row => row.memberId ?? `${row.familyData?._id}-${row.member.fullName}-${row.member.dateOfBirth}`}
+        getKey={memberRowKey}
         pending={!population && syncing} filterKey={JSON.stringify([deferredSearch, selections])}
         onClear={search || active.length ? clear : undefined}
         toolbar={<>

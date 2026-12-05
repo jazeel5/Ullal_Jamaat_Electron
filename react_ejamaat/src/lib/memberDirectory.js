@@ -1,4 +1,4 @@
-import { householdSearchFields, matchesSearchTerms, normalizeSearch } from "./recordSearch.js";
+import { householdSearchFields, matchesSearchTerms, normalizeSearch, recordKey, uniqueRecords } from "./recordSearch.js";
 
 const memberField = key => row => row.member?.[key];
 const familyField = key => row => row.familyData?.[key];
@@ -84,30 +84,50 @@ function cachedId(value) {
 export function memberDirectoryRows(population, mohallas, kariyas) {
   const mohallaById = new Map((mohallas ?? []).map(row => [String(row._id), row]));
   const kariyaById = new Map((kariyas ?? []).map(row => [String(row._id), row.kariyaName]));
-  return (population ?? []).filter(row => row.member).map(row => {
+  const occurrences = new Map();
+  const rows = (population ?? []).flatMap(row => {
     const family = row.familyData;
     const mohalla = mohallaById.get(cachedId(family?.mohalla_id ?? family?.mohallaDetail?.[0]?._id));
-    return {
-      ...row,
-      memberId: cachedId(row.member._id),
-      mohalla: family?.mohallaDetail?.[0]?.mohallaName || mohalla?.mohallaName,
-      kariya: family?.kariyaDetail?.[0]?.kariyaName || mohalla?.kariyaDetails?.kariyaName
-        || kariyaById.get(cachedId(family?.kariya_id ?? family?.mohallaDetail?.[0]?.kariya_id)),
-    };
+    const members = Array.isArray(row.member) ? row.member : [row.member];
+    return members.filter(Boolean).map(member => {
+      const memberId = cachedId(member._id);
+      const householdId = cachedId(family?._id ?? recordKey(row));
+      // Some older households share one stored member ID across different people.
+      const key = JSON.stringify([householdId, memberId, normalizeSearch(member.fullName),
+        member.dateOfBirth, normalizeSearch(member.gender), normalizeSearch(member.relationToOwner)]);
+      const stableIdentity = householdId && memberId ? key : null;
+      const occurrence = occurrences.get(key) ?? 0;
+      occurrences.set(key, occurrence + 1);
+      return {
+        ...row, member, memberId, rowKey: stableIdentity ?? `${key}:${occurrence}`,
+        mohalla: family?.mohallaDetail?.[0]?.mohallaName || mohalla?.mohallaName,
+        kariya: family?.kariyaDetail?.[0]?.kariyaName || mohalla?.kariyaDetails?.kariyaName
+          || kariyaById.get(cachedId(family?.kariya_id ?? family?.mohallaDetail?.[0]?.kariya_id)),
+      };
+    });
   });
+  return uniqueRecords(rows, row => row.rowKey);
 }
 
 export function memberFilterOptions(records, selectedKariya) {
   return Object.fromEntries(memberFilters.map(filter => {
-    const source = filter.key === "mohalla" && selectedKariya ? records.filter(row => row.kariya === selectedKariya) : records;
-    const values = filter.options ?? [...new Set(source.map(filter.value).filter(Boolean))].sort();
-    return [filter.key, values.map(value => ({ value: String(value), label: value }))];
+    const source = filter.key === "mohalla" && selectedKariya
+      ? records.filter(row => normalizeSearch(row.kariya) === normalizeSearch(selectedKariya))
+      : records;
+    const values = filter.options ?? source.map(filter.value).filter(Boolean).map(value => String(value).trim()).sort();
+    const options = new Map();
+    for (const value of values) {
+      const key = normalizeSearch(value);
+      if (key && !options.has(key)) options.set(key, { value: String(value), label: value });
+    }
+    return [filter.key, [...options.values()]];
   }));
 }
 
 export function filterMembers(records, terms, selections) {
-  const active = memberFilters.filter(filter => selections[filter.key]);
-  return records.filter(row => active.every(filter => String(filter.value(row) ?? "") === selections[filter.key])
+  const active = memberFilters.filter(filter => selections[filter.key])
+    .map(filter => [filter.value, normalizeSearch(selections[filter.key])]);
+  return records.filter(row => active.every(([field, selected]) => normalizeSearch(field(row)) === selected)
     && matchesSearchTerms(terms, [
       row.member?.fullName, row.member?.gender, row.member?.occupation, row.member?.relationToOwner,
       row.mohalla, row.kariya, ...householdSearchFields(row.familyData),

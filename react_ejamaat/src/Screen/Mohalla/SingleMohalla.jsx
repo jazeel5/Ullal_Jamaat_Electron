@@ -4,7 +4,7 @@ import { ArrowLeft, Eye, Home, Users } from "lucide-react";
 import { useGlobalContext } from "../AuthContext";
 import { Button } from "@/components/ui/button";
 import { DirectoryHeader, DirectoryRecords, RecordSearch } from "@/components/Directory";
-import { householdSearchFields, matchesSearchTerms, searchTerms } from "@/lib/recordSearch";
+import { householdSearchFields, matchesSearchTerms, searchTerms, uniqueRecords } from "@/lib/recordSearch";
 
 const columns = [
   { key: "owner", label: "Household head", value: row => row.houseOwnerName, primary: true },
@@ -20,10 +20,13 @@ export default function SingleMohalla() {
   const { mohalla_id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { allmohalla, syncing } = useGlobalContext();
+  const { allmohalla, allfamily, syncing } = useGlobalContext();
   const [search, setSearch] = useState("");
   const mohalla = allmohalla?.mohallaData?.find(row => String(row._id) === mohalla_id);
-  const households = mohalla?.familyDetail;
+  const households = useMemo(() => Array.isArray(allfamily)
+    ? uniqueRecords(allfamily).filter(row => String(row.familyData?.mohalla_id) === mohalla_id)
+      .map(row => ({ ...row.familyData, _id: row._id, members: row.members }))
+    : uniqueRecords(mohalla?.familyDetail), [allfamily, mohalla, mohalla_id]);
   const records = useMemo(() => {
     const terms = searchTerms(search);
     return (households ?? []).filter(row => matchesSearchTerms(terms, householdSearchFields(row, row.members)));
@@ -45,7 +48,7 @@ export default function SingleMohalla() {
             { label: "Members", value: mohalla.totalMembersCount ?? 0, icon: Users },
           ]} />
         <DirectoryRecords label="Families" columns={columns} records={records} total={households?.length ?? 0}
-          getKey={row => row._id} filterKey={search} onClear={search ? () => setSearch("") : undefined}
+          filterKey={search} onClear={search ? () => setSearch("") : undefined}
           toolbar={<RecordSearch label="Search households" placeholder="Name, door, form or phone" value={search} onChange={setSearch} />}
           actions={row => <Button variant="outline" size="sm"
             onClick={() => navigate(`/singlefamily/${row._id}`, { state: { returnTo: location.pathname } })}><Eye /> View</Button>}

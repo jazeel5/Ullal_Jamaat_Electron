@@ -105,11 +105,13 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
         if(cached) return {status:200,data:{...cached.payload,offline:await metadata(active,'cache',cached.cachedAt)}};
       }
       let response;
+      const previouslyOnline = online;
       try { response=await network(route,method,body,active); }
       catch(error) {
         online=false;lastError=`Cannot reach ${new URL(baseUrl).host}. Saved data is available below.`;
         if(!await stillCurrent(active)) return errorResult(401,'The signed-in account changed.');
         if(method==='GET') {
+          if (previouslyOnline !== false) await changed();
           const cached=await cachedRead(active.scope,route);
           if(cached) return {status:200,data:{...cached.payload,offline:await metadata(active,'cache',cached.cachedAt)}};
           return errorResult(503,`No saved data is available yet. Connect to the configured API at ${baseUrl} and refresh once.`, 'OFFLINE_CACHE_MISS');
@@ -161,7 +163,7 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
   async function runSync() {
     let active;
     try {active=await session();} catch(error){lastError=error.message;return status();}
-    syncing=true;await changed();
+    syncing=true;lastError='';await changed();
     try {
       for(const entry of await store.list(active.scope)) {
         if(entry.status!=='queued' || writing.has(entry.id)) continue;
@@ -188,14 +190,20 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
         else if(response.status>=500) {lastError='The server could not apply the change. It remains queued for retry.';break;}
         else await store.update(active.scope,entry.id,{status:'failed',error:response.data?.message || 'This saved change needs review.'});
       }
+      const replayError = lastError;
       // Refresh every inbox after replay so cache/history shows the actual server decision.
-      if(await stillCurrent(active)) for(const [,route] of decisions) {
+      if(await stillCurrent(active)) for(const route of new Set(decisions.map(([,inbox]) => inbox))) {
         try {
           const result=await network(route,'GET',undefined,active);
           if([401,403].includes(result.status)) {lastError='Sign in again to synchronize saved changes.';await store.clearCache(active.scope);break;}
           if(result.status===200 && result.data?.success===true) await store.cacheSet(active.scope,route,result.data);
-        }catch{break;}
+          else { lastError = 'The server could not refresh requests. Saved results are still available.'; break; }
+        }catch{
+          lastError = 'Could not reach the server. Saved changes are still on this desktop.';
+          break;
+        }
       }
+      lastError ||= replayError;
     } finally {syncing=false;await changed();}
     return status();
   }

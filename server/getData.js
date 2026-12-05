@@ -274,35 +274,28 @@ const fetchAllFamily = async () => {
             "familyData._id": { $toString: "$familyData._id" },
             "familyData.mohalla_id": { $toString: "$familyData.mohalla_id" },
             "familyData.kariya_id": { $toString: "$familyData.kariya_id" },
-            // Convert mohallaDetail IDs
-            "mohallaDetail._id": {
+            mohallaDetail: {
               $map: {
                 input: "$mohallaDetail",
                 as: "mohalla",
-                in: { $toString: "$$mohalla._id" },
+                in: { $mergeObjects: ["$$mohalla", {
+                  _id: { $toString: "$$mohalla._id" },
+                  kariya_id: { $toString: "$$mohalla.kariya_id" },
+                }] },
               },
             },
-            "mohallaDetail.kariya_id": {
-              $map: {
-                input: "$mohallaDetail",
-                as: "mohalla",
-                in: { $toString: "$$mohalla.kariya_id" },
-              },
-            },
-            // Convert kariyaDetail IDs
-            "kariyaDetail._id": {
+            kariyaDetail: {
               $map: {
                 input: "$kariyaDetail",
                 as: "kariya",
-                in: { $toString: "$$kariya._id" },
+                in: { $mergeObjects: ["$$kariya", { _id: { $toString: "$$kariya._id" } }] },
               },
             },
-            // Also convert member IDs
-            "members._id": {
+            members: {
               $map: {
                 input: "$members",
                 as: "member",
-                in: { $toString: "$$member._id" },
+                in: { $mergeObjects: ["$$member", { _id: { $toString: "$$member._id" } }] },
               },
             },
           },

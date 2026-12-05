@@ -91,6 +91,19 @@ export function prepareHouseholdSubmission(draft) {
   result.members=(result.members || []).map(member => ({...member,...(typeof member.fullName === 'string' ? {fullName:member.fullName.trim()} : {}),...(clean(member.annualIncome) ? {annualIncome:Number(member.annualIncome)} : {})}));
   return result;
 }
+
+export function householdPopulationRows(familyData, members) {
+  return members.map(member => ({ _id: familyData._id, member, familyData }));
+}
+
+export function replaceCachedHouseholdRows(records, householdId, replacement) {
+  const rows = Array.isArray(records) ? records : records ? [records] : [];
+  return [...rows.filter(row => String(row?._id ?? row?.familyData?._id) !== String(householdId)), ...replacement];
+}
+
+export function cachedHouseholdMemberId(member, index) {
+  return Array.isArray(member._id) ? member._id[index] : member._id;
+}
 export function emptyHouseholdDraft() {
   return {form_no:'',kariya_id:'',mohalla_id:'',doorNumber:'',houseOwnerName:'',fatherOrHusbandName:'',houseAddress:'',mobileNumber:'',houseOwnership:'',agreementExpDate:'',totalYearsOfResidence:'',rationCard:'',waterSupply:'',electricity:'',washroom:'',rationCardDoc:'',members:[emptyHouseholdMember('Family Head')]};
 }

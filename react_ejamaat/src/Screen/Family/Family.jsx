@@ -4,7 +4,7 @@ import { Eye, Home, Pencil, Plus, Users } from "lucide-react";
 import { useGlobalContext } from "../AuthContext";
 import { Button } from "@/components/ui/button";
 import { DirectoryHeader, DirectoryRecords, DirectorySelect, RecordSearch } from "@/components/Directory";
-import { householdSearchFields, matchesSearchTerms, searchTerms } from "@/lib/recordSearch";
+import { householdSearchFields, matchesSearchTerms, searchTerms, uniqueRecords } from "@/lib/recordSearch";
 
 const columns = [
   { key: "owner", label: "Household head", value: row => row.familyData?.houseOwnerName, primary: true },
@@ -25,30 +25,31 @@ export default function Family() {
   const [mohallaId, setMohallaId] = useState("");
   const [ownership, setOwnership] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const mohallas = allmohalla?.mohallaData;
+  const households = useMemo(() => uniqueRecords(allfamily), [allfamily]);
+  const mohallas = useMemo(() => uniqueRecords(allmohalla?.mohallaData), [allmohalla]);
   const mohallaOptions = useMemo(() => (mohallas ?? []).map(row => ({ value: String(row._id), label: row.mohallaName })), [mohallas]);
-  const ownershipOptions = useMemo(() => [...new Set((allfamily ?? []).map(row => row.familyData?.houseOwnership).filter(Boolean))]
-    .sort().map(value => ({ value, label: value })), [allfamily]);
+  const ownershipOptions = useMemo(() => [...new Set(households.map(row => row.familyData?.houseOwnership).filter(Boolean))]
+    .sort().map(value => ({ value, label: value })), [households]);
   const records = useMemo(() => {
     const terms = searchTerms(deferredSearch);
-    return (allfamily ?? []).filter(row => {
+    return households.filter(row => {
       const household = row.familyData;
       const locationId = String(household?.mohalla_id ?? row.mohallaDetail?.[0]?._id ?? "");
       return (!mohallaId || locationId === mohallaId) && (!ownership || household?.houseOwnership === ownership)
         && matchesSearchTerms(terms, [...householdSearchFields(household, row.members), row.mohallaDetail?.[0]?.mohallaName]);
     });
-  }, [allfamily, deferredSearch, mohallaId, ownership]);
-  const memberCount = useMemo(() => (allfamily ?? []).reduce((count, row) => count + (row.members?.length ?? 0), 0), [allfamily]);
+  }, [households, deferredSearch, mohallaId, ownership]);
+  const memberCount = useMemo(() => households.reduce((count, row) => count + (row.members?.length ?? 0), 0), [households]);
   const clear = () => { setSearch(""); setMohallaId(""); setOwnership(""); };
 
   return (
     <div className="records-page">
       <DirectoryHeader title="Family directory" description="Find and manage household records across your mohallas."
-        stats={[{ label: "Families", value: allfamily?.length ?? 0, icon: Home }, { label: "Members", value: memberCount, icon: Users }]}>
+        stats={[{ label: "Families", value: households.length, icon: Home }, { label: "Members", value: memberCount, icon: Users }]}>
         <Button onClick={() => navigate("/addfamily")}><Plus /> Add Family</Button>
       </DirectoryHeader>
-      <DirectoryRecords label="Families" columns={columns} records={records} total={allfamily?.length ?? 0}
-        getKey={row => row._id} pending={!allfamily && syncing} filterKey={JSON.stringify([deferredSearch, mohallaId, ownership])}
+      <DirectoryRecords label="Families" columns={columns} records={records} total={households.length}
+        pending={!allfamily && syncing} filterKey={JSON.stringify([deferredSearch, mohallaId, ownership])}
         onClear={search || mohallaId || ownership ? clear : undefined}
         toolbar={<>
           <RecordSearch label="Search families" placeholder="Name, door, form or phone" value={search} onChange={setSearch} />

@@ -11,6 +11,21 @@ test("directory searches match all words across approved fields and accept old n
   assert.equal(matchesSearchTerms(searchTerms("Samira absent"), values), false);
   assert.equal(matchesSearchTerms(searchTerms(""), []), true);
   assert.equal(matchesSearchTerms(searchTerms("４２７"), values), true);
+  assert.equal(matchesSearchTerms(searchTerms("+91 (99000) 02002"), values), true);
+});
+
+test("member filters combine label variants and find people in legacy offline household rows", async () => {
+  const { filterMembers, memberDirectoryRows, memberFilterOptions } = await memberDirectory;
+  const { searchTerms } = await search;
+  const rows = memberDirectoryRows([{
+    familyData: { _id: "local" }, member: [
+      { _id: "a", fullName: "First Person", occupation: "Driver" },
+      { _id: "b", fullName: "Second Person", occupation: " driver " },
+    ],
+  }], [], []);
+  assert.equal(memberFilterOptions(rows).occupation.length, 1);
+  assert.equal(filterMembers(rows, [], { occupation: "Driver" }).length, 2);
+  assert.deepEqual(filterMembers(rows, searchTerms("second driver"), { occupation: "Driver" }).map(row => row.memberId), ["b"]);
 });
 
 test("sort uses natural ordering and keeps missing records last in either direction", async () => {
@@ -20,6 +35,39 @@ test("sort uses natural ordering and keeps missing records last in either direct
   assert.deepEqual(sortRecords(rows, column, "asc").map(row => row.door), ["A2", "A10", "", undefined]);
   assert.deepEqual(sortRecords(rows, column, "desc").map(row => row.door), ["A10", "A2", "", undefined]);
   assert.equal(rows[0].door, "A10");
+});
+
+test("directory pages stay stable when a refresh changes input order or returns the same record twice", async () => {
+  const { recordKey, sortRecords, uniqueRecords } = await search;
+  const { paginateItems } = await import("../react_ejamaat/src/lib/requestPagination.js");
+  const records = [
+    { _id: "b", owner: "Same name" },
+    { _id: "d", owner: "Same name" },
+    { _id: "c", owner: "Same name" },
+    { _id: "a", owner: "Same name" },
+  ];
+  const refreshed = [records[2], records[0], records[3], records[1], records[3]];
+  for (const column of [undefined, { value: row => row.owner }]) {
+    for (const direction of ["asc", "desc"]) {
+      const first = paginateItems(sortRecords(records, column, direction, recordKey), 1, 2).items;
+      const next = paginateItems(sortRecords(uniqueRecords(refreshed), column, direction, recordKey), 2, 2).items;
+      assert.deepEqual([...first, ...next].map(recordKey), ["a", "b", "c", "d"]);
+    }
+  }
+});
+
+test("duplicate cached member rows collapse without hiding distinct people with a shared name or legacy ID", async () => {
+  const { memberDirectoryRows } = await memberDirectory;
+  const member = { _id: "legacy-id", fullName: "Same name", dateOfBirth: "1990-01-01" };
+  const household = { _id: "household-a" };
+  const rows = memberDirectoryRows([
+    { familyData: household, member: [member, { ...member, fullName: "Different person", dateOfBirth: "2000-01-01" }] },
+    { familyData: household, member: { ...member } },
+    { familyData: { _id: "household-b" }, member: { ...member, _id: "other-id" } },
+  ], [], []);
+  assert.equal(rows.length, 3);
+  assert.equal(new Set(rows.map(row => row.rowKey)).size, 3);
+  assert.equal(rows.filter(row => row.member.fullName === "Same name").length, 2);
 });
 
 test("member filter options and matching share fields for current and old cached profiles", async () => {

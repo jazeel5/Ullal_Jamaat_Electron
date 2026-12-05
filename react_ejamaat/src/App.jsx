@@ -32,7 +32,10 @@ function AppContent() {
     showToast,
     toastMessage,
     setShowToast,
+    syncFeedback,
+    setSyncFeedback,
   } = useGlobalContext();
+  const feedback = syncFeedback || (showToast ? { success: isOnline, message: toastMessage } : null);
 
   useEffect(() => {
     let active = true;
@@ -96,27 +99,28 @@ function AppContent() {
       </main>
 
       {/* Toast Notification */}
-      {showToast && (
+      {feedback && (
         <div className="fixed bottom-4 left-4 right-4 z-50 sm:left-auto animate-in slide-in-from-bottom-5">
           <div
+            role="status"
             className={`flex items-center gap-3 rounded-lg border p-4 shadow-lg backdrop-blur-sm transition-all ${
-              isOnline
+              feedback.success
                 ? "bg-green-50 border-green-200 text-green-900 dark:bg-green-950 dark:border-green-800 dark:text-green-100"
                 : "bg-red-50 border-red-200 text-red-900 dark:bg-red-950 dark:border-red-800 dark:text-red-100"
             }`}
           >
             {/* Icon */}
-            {isOnline ? (
+            {feedback.success ? (
               <Wifi className="h-5 w-5 text-green-600 dark:text-green-400" />
             ) : (
               <WifiOff className="h-5 w-5 text-red-600 dark:text-red-400" />
             )}
 
             {/* Message */}
-            <span className="text-sm font-medium">{toastMessage}</span>
+            <span className="text-sm font-medium">{feedback.message}</span>
 
             {/* Retry Button (only when offline) */}
-            {!isOnline && (
+            {!isOnline && !syncFeedback && (
               <Button
                 variant="outline"
                 size="sm"
@@ -131,7 +135,7 @@ function AppContent() {
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => setShowToast(false)}
+              onClick={() => { setShowToast(false); setSyncFeedback(null); }}
               aria-label="Dismiss connection message"
               className="h-7 w-7 ml-2"
             >

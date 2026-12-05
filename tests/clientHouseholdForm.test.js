@@ -40,6 +40,14 @@ test('offline saves resolve this household rather than the first unrelated pendi
   assert.throws(()=>assertHouseholdSaved({message:'Missing success'}),/Missing success/);
   assert.match(createOfflineHouseholdId({getRandomValues:bytes=>bytes.fill(15)}),/^[a-f0-9]{24}$/);
 });
+test('retrying an offline household save replaces its cached rows and keeps neighbouring households',async()=>{
+  const { replaceCachedHouseholdRows } = await helpers();
+  const old = [{_id:'other'}, {_id:'current'}, {familyData:{_id:'current'}}];
+  const draft = {_id:'current',houseOwnerName:'Updated'};
+  const merged = replaceCachedHouseholdRows(old, draft._id, [draft]);
+  assert.deepEqual(merged, [{_id:'other'},draft]);
+  assert.deepEqual(replaceCachedHouseholdRows(merged, draft._id, [draft]), merged);
+});
 test('documents are checked before uploads or IPC writes',async()=>{
   const {householdDocumentError}=await helpers();
   assert.equal(householdDocumentError('saved-document.pdf'),'');

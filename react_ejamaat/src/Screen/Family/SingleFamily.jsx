@@ -593,9 +593,9 @@ export default function SingleFamily() {
 
             {filteredMembers.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredMembers.map((member) => (
+                {filteredMembers.map((member, index) => (
                   <MemberCard
-                    key={member._id}
+                    key={`${member._id ?? "member"}-${index}`}
                     member={member}
                     onAadhaarClick={(url) =>
                       handleImageClick(

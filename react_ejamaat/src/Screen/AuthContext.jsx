@@ -29,6 +29,11 @@ export const AuthProvider = ({ children }) => {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [toastMessage, setShowToastMessage] = useState("");
   const [showToast, setShowToast] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState(null);
+  const [legacyQueue, setLegacyQueue] = useState(null);
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const manualSync = useRef(null);
+  const refreshLegacyQueue = () => window.ipcRenderer?.invoke("legacy-sync-status").then(setLegacyQueue);
   const [workflowState,setWorkflowState] = useState({pending:[],syncing:false,online:null});
   const syncRequestWorkflows = async () => {
     if(!window.requestWorkflows) return;
@@ -56,6 +61,13 @@ export const AuthProvider = ({ children }) => {
     window.addEventListener('online',reconnect);
     return ()=>{active=false;remove();window.removeEventListener('online',reconnect);};
   },[isLoggedIn]);
+  useEffect(() => {
+    if (!isLoggedIn || !window.ipcRenderer) return undefined;
+    const refresh = () => { refreshLegacyQueue()?.catch(() => {}); };
+    refresh();
+    window.addEventListener("legacy-queue-changed", refresh);
+    return () => window.removeEventListener("legacy-queue-changed", refresh);
+  }, [isLoggedIn]);
   const browserLoader = useRef(null);
   const profileRevision = useRef(0);
   if (!browserLoader.current) browserLoader.current = createBrowserBootstrapLoader(apiFetch);
@@ -85,14 +97,18 @@ export const AuthProvider = ({ children }) => {
       setIsLoggedIn(false);
       setSyncing(false);
       setWorkflowState({pending:[],syncing:false,online:null});
+      setLegacyQueue(null);
+      setSyncFeedback(null);
       setShowToast(false);
     },
   });
 
   useEffect(() => {
+    let toastTimer;
     function updateOnlineStatus() {
       const online = navigator.onLine;
       setIsOnline(online);
+      clearTimeout(toastTimer);
 
       if (!online) {
         // Show offline toast immediately
@@ -100,10 +116,10 @@ export const AuthProvider = ({ children }) => {
         setShowToast(true);
       } else {
         // Show connected toast, then hide after 2 seconds
-        setShowToastMessage("Connected to Network");
+        setShowToastMessage("Network restored. Checking for saved changes…");
         setShowToast(true);
 
-        setTimeout(() => {
+        toastTimer = setTimeout(() => {
           setShowToast(false);
         }, 2000);
       }
@@ -112,10 +128,8 @@ export const AuthProvider = ({ children }) => {
     window.addEventListener("online", updateOnlineStatus);
     window.addEventListener("offline", updateOnlineStatus);
 
-    // Call once to initialize
-    updateOnlineStatus();
-
     return () => {
+      clearTimeout(toastTimer);
       window.removeEventListener("online", updateOnlineStatus);
       window.removeEventListener("offline", updateOnlineStatus);
     };
@@ -305,6 +319,7 @@ export const AuthProvider = ({ children }) => {
       }
 
       const uploadRes = await window.ipcRenderer.invoke("sync-local-data");
+      window.dispatchEvent(new Event("legacy-queue-changed"));
       if (uploadRes?.success) {
         await loadFreshData();
         return true;
@@ -332,6 +347,36 @@ export const AuthProvider = ({ children }) => {
     await refreshRequiredData(keys, ({ key, apiMethod, setter }) =>
       loadData(key, apiMethod, setter, () => {}, false)
     );
+  };
+
+  const syncAll = () => {
+    if (manualSync.current) return manualSync.current;
+    setManualSyncing(true);
+    setSyncFeedback(null);
+    manualSync.current = Promise.resolve().then(async () => {
+      try {
+        if (!navigator.onLine) throw new Error("This desktop is offline. Saved changes will stay queued.");
+        const upload = window.ipcRenderer && await window.ipcRenderer.invoke("sync-local-data");
+        const requests = await syncRequestWorkflows();
+        if (upload && !upload.success) throw new Error(upload.message || "Some household changes remain queued.");
+        await loadFreshData();
+        if (requests?.lastError || requests?.online === false || requests?.pending?.length) {
+          throw new Error(requests.lastError || "Some saved request decisions still need attention.");
+        }
+        const result = { success: true, message: "Records refreshed. No changes are waiting to sync." };
+        setSyncFeedback(result);
+        return result;
+      } catch (error) {
+        const result = { success: false, message: error.message || "Could not finish synchronizing. Please retry." };
+        setSyncFeedback(result);
+        return result;
+      } finally {
+        window.dispatchEvent(new Event("legacy-queue-changed"));
+        manualSync.current = null;
+        setManualSyncing(false);
+      }
+    });
+    return manualSync.current;
   };
 
   const checkLocalFiles = async (fileNames) => {
@@ -392,9 +437,9 @@ export const AuthProvider = ({ children }) => {
       try {
       if (isOnline && dbConnected && isLoggedIn) {
         const signal=dataRefreshSignal.current.snapshot();
-        const filesExist=await checkLocalFiles(['local-insert.json']);
+        const legacy = await window.ipcRenderer?.invoke("legacy-sync-status");
         const handled=await runPendingRefresh({
-          hasQueuedChanges:filesExist.some(file => file.fileName === 'local-insert.json' && file.exists),
+          hasQueuedChanges:Boolean(legacy?.households || legacy?.adminPending || legacy?.error),
           signal,
           syncQueued:() => SyncData(),
           refresh:() => loadFreshData(),
@@ -591,6 +636,11 @@ export const AuthProvider = ({ children }) => {
         SyncData,
         loadFreshData,
         workflowState,
+        legacyQueue,
+        manualSyncing,
+        syncAll,
+        syncFeedback,
+        setSyncFeedback,
         syncRequestWorkflows,
         discardRequestWorkflow,
         logout,

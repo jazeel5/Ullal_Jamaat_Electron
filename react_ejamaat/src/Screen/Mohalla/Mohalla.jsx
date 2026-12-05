@@ -4,7 +4,7 @@ import { ArrowUpRight, Building2, Home, Users } from "lucide-react";
 import { useGlobalContext } from "../AuthContext";
 import { Button } from "@/components/ui/button";
 import { DirectoryHeader, DirectoryRecords, DirectorySelect, RecordSearch } from "@/components/Directory";
-import { matchesSearchTerms, searchTerms } from "@/lib/recordSearch";
+import { matchesSearchTerms, searchTerms, uniqueRecords } from "@/lib/recordSearch";
 
 const columns = [
   { key: "mohalla", label: "Mohalla", value: row => row.mohallaName, primary: true },
@@ -19,7 +19,7 @@ export default function Mohalla() {
   const { allkariyas, allmohalla, syncing } = useGlobalContext();
   const [search, setSearch] = useState("");
   const [kariya, setKariya] = useState(location.state?.kariya ?? "");
-  const mohallas = allmohalla?.mohallaData;
+  const mohallas = useMemo(() => uniqueRecords(allmohalla?.mohallaData), [allmohalla]);
   const kariyaOptions = (allkariyas ?? []).map(row => ({ value: row.kariyaName, label: row.kariyaName }));
   const records = useMemo(() => {
     const terms = searchTerms(search);
@@ -42,7 +42,7 @@ export default function Mohalla() {
           { label: "Members", value: stats.members, icon: Users },
         ]} />
       <DirectoryRecords label="Mohallas" columns={columns} records={records} total={mohallas?.length ?? 0}
-        getKey={row => row._id} pending={!mohallas && syncing} filterKey={JSON.stringify([search, kariya])}
+        pending={!allmohalla && syncing} filterKey={JSON.stringify([search, kariya])}
         onClear={search || kariya ? clear : undefined}
         toolbar={<>
           <RecordSearch label="Search mohallas" placeholder="Mohalla or kariya name" value={search} onChange={setSearch} />

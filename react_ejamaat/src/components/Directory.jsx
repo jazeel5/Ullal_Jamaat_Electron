@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { paginateItems } from "@/lib/requestPagination";
-import { sortRecords } from "@/lib/recordSearch";
+import { recordKey, sortRecords } from "@/lib/recordSearch";
 import { cn } from "@/lib/utils";
 
 export function DirectoryHeader({ title, description, children, stats }) {
@@ -61,12 +61,12 @@ export function DirectorySelect({ label, allLabel, value, onChange, options }) {
   );
 }
 
-export function DirectoryRecords({ label, columns, records, total = records.length, getKey, actions, toolbar, filterPanel, pending, filterKey, onClear }) {
+export function DirectoryRecords({ label, columns, records, total = records.length, getKey = recordKey, actions, toolbar, filterPanel, pending, filterKey, onClear }) {
   const [requestedPage, setPage] = useState({ filter: undefined, page: 1 });
   const [pageSize, setPageSize] = useState(10);
   const [sort, setSort] = useState({ key: "", direction: "asc" });
   const column = columns.find(item => item.key === sort.key);
-  const sorted = useMemo(() => sortRecords(records, column, sort.direction), [records, column, sort.direction]);
+  const sorted = useMemo(() => sortRecords(records, column, sort.direction, getKey), [records, column, sort.direction, getKey]);
   const filterChanged = filterKey !== requestedPage.filter;
   if (filterChanged) setPage({ filter: filterKey, page: 1 });
   const { items, page, totalItems } = paginateItems(sorted, filterChanged ? 1 : requestedPage.page, pageSize);

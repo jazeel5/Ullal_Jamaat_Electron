@@ -334,7 +334,8 @@ export default function NavBar() {
   const {
     syncing,
     loading,
-    SyncData,
+    manualSyncing,
+    syncAll,
     admin,
     deleteAllData,
     deleteAllImages,
@@ -522,13 +523,11 @@ export default function NavBar() {
         <div className="client-nav-actions">
           <OfflineChanges />
           <AppUpdateButton />
-          {isOnline && (
-            <Button variant="outline" size="sm" onClick={() => SyncData(true)}
-              disabled={loading || syncing} aria-label={syncing ? "Syncing" : "Sync"} className="gap-2">
-              <RefreshCw className={cn("size-4", syncing && "animate-spin")} />
-              <span className="hidden sm:inline">{syncing ? "Syncing…" : "Sync"}</span>
-            </Button>
-          )}
+          <Button variant="outline" size="sm" onClick={syncAll}
+            disabled={loading || syncing || manualSyncing} aria-label={manualSyncing ? "Syncing" : "Sync"} className="gap-2">
+            <RefreshCw className={cn("size-4", (syncing || manualSyncing) && "animate-spin")} />
+            <span className="hidden sm:inline">{manualSyncing ? "Syncing…" : "Sync"}</span>
+          </Button>
 
             {/* Settings Dropdown */}
             <DropdownMenu>

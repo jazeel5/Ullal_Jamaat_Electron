@@ -4,17 +4,30 @@ const path = require('node:path');
 const copy = value => JSON.parse(JSON.stringify(value));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+function readHouseholdQueue(queuePath) {
+  if (!fs.existsSync(queuePath)) return [];
+  const rows = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
+  if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+    throw new Error('The saved household queue is invalid. It has been preserved for recovery.');
+  }
+  return rows;
+}
+
+function legacyQueueStatus(userDataDir) {
+  const adminPending = fs.existsSync(path.join(userDataDir, 'pending-admin-update.json'));
+  try {
+    return { households: readHouseholdQueue(path.join(userDataDir, 'local-insert.json')).length, adminPending };
+  } catch {
+    return { households: 0, adminPending, error: 'The saved household queue could not be read. It is still on this desktop.' };
+  }
+}
+
 // Kept for older household drafts. New request decisions use the HTTP queue.
 function createLegacyQueueSync({ userDataDir, upload, saveRecord, updateAdmin, makeId, cleanupDirectories = [] }) {
   const queuePath = path.join(userDataDir, 'local-insert.json');
   const adminPath = path.join(userDataDir, 'pending-admin-update.json');
   let running;
-  const readQueue = () => {
-    if (!fs.existsSync(queuePath)) return [];
-    const rows = JSON.parse(fs.readFileSync(queuePath, 'utf8'));
-    if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) throw new Error('The saved household queue is invalid. It has been preserved for recovery.');
-    return rows;
-  };
+  const readQueue = () => readHouseholdQueue(queuePath);
   const writeQueue = rows => {
     const temporary = `${queuePath}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify(rows, null, 2), 'utf8');
@@ -103,4 +116,4 @@ function createLegacyQueueSync({ userDataDir, upload, saveRecord, updateAdmin, m
   };
 }
 
-module.exports = { createLegacyQueueSync };
+module.exports = { createLegacyQueueSync, legacyQueueStatus };
