@@ -1,0 +1,240 @@
+{
+  "verification": {
+    "date": "2026-12-05",
+    "platform": "macOS",
+    "electronVersion": "36.9.5",
+    "data": "Fictional households in a disposable loopback MongoDB database and API.",
+    "interfaceChecksPassed": 24,
+    "viewportWidths": [
+      320,
+      360,
+      430,
+      640,
+      900,
+      1100,
+      1440
+    ],
+    "primaryRoutesPerWidth": 7,
+    "clientTestsPassed": 127,
+    "serverTestsPassed": 186,
+    "offlineServiceChecksPassed": 7,
+    "productionRendererBuildPassed": true,
+    "lintForChangedRendererFilesPassed": true,
+    "fullRendererLint": {
+      "existingErrors": 35,
+      "existingWarnings": 4
+    },
+    "rendererExceptions": 0,
+    "retests": [
+      "The announcement walkthrough passed after the composer was aligned with the server-assigned publisher.",
+      "All routes passed the resize matrix after widening the threshold for stacked directory cards.",
+      "The offline decision was visible after a renderer reload while the API was stopped and was approved when the API returned."
+    ]
+  },
+  "checks": {
+    "directory": {
+      "checks": [
+        {
+          "name": "dashboard filter supports padded name queries and applies the mohalla",
+          "pass": true
+        },
+        {
+          "name": "mohalla search, kariya filter and household drill-down",
+          "pass": true
+        },
+        {
+          "name": "families combine ownership, mohalla, phone/door search and an empty-state reset",
+          "pass": true
+        },
+        {
+          "name": "members paginate, sort, combine filters, display active filters and open documents",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    },
+    "session": {
+      "checks": [
+        {
+          "name": "logout clears the session and a protected route redirects to sign-in",
+          "pass": true
+        },
+        {
+          "name": "validate empty and invalid sign-in, then sign in through Electron IPC",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    },
+    "form": {
+      "checks": [
+        {
+          "name": "register a household through all three steps at 430px, validate blanks and reopen the saved record",
+          "pass": true
+        },
+        {
+          "name": "edit the existing household and verify the persisted address in the database and details view",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    },
+    "flows": {
+      "checks": [
+        {
+          "name": "approve a profile change from its narrow-window request card and verify the household record",
+          "pass": true
+        },
+        {
+          "name": "approve a marriage registration and verify the electronic household record changed",
+          "pass": true
+        },
+        {
+          "name": "open a demise report certificate and persist a rejection reason",
+          "pass": true
+        },
+        {
+          "name": "find marriage aid by groom and door, approve the fixed amount, and view the terminal record",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    },
+    "layout": {
+      "checks": [
+        {
+          "name": "1440px viewport has no horizontal page overflow on seven main routes",
+          "pass": true,
+          "detail": [
+            "Dashboard",
+            "Mohalla",
+            "Families",
+            "Members",
+            "Announcements",
+            "Requests",
+            "Marriage Aid"
+          ]
+        },
+        {
+          "name": "1100px viewport has no horizontal page overflow on seven main routes",
+          "pass": true,
+          "detail": [
+            "Dashboard",
+            "Mohalla",
+            "Families",
+            "Members",
+            "Announcements",
+            "Requests",
+            "Marriage Aid"
+          ]
+        },
+        {
+          "name": "900px viewport has no horizontal page overflow on seven main routes",
+          "pass": true,
+          "detail": [
+            "Dashboard",
+            "Mohalla",
+            "Families",
+            "Members",
+            "Announcements",
+            "Requests",
+            "Marriage Aid"
+          ]
+        },
+        {
+          "name": "640px viewport has no horizontal page overflow on seven main routes",
+          "pass": true,
+          "detail": [
+            "Dashboard",
+            "Mohalla",
+            "Families",
+            "Members",
+            "Announcements",
+            "Requests",
+            "Marriage Aid"
+          ]
+        },
+        {
+          "name": "430px viewport has no horizontal page overflow on seven main routes",
+          "pass": true,
+          "detail": [
+            "Dashboard",
+            "Mohalla",
+            "Families",
+            "Members",
+            "Announcements",
+            "Requests",
+            "Marriage Aid"
+          ]
+        },
+        {
+          "name": "360px viewport has no horizontal page overflow on seven main routes",
+          "pass": true,
+          "detail": [
+            "Dashboard",
+            "Mohalla",
+            "Families",
+            "Members",
+            "Announcements",
+            "Requests",
+            "Marriage Aid"
+          ]
+        },
+        {
+          "name": "320px viewport has no horizontal page overflow on seven main routes",
+          "pass": true,
+          "detail": [
+            "Dashboard",
+            "Mohalla",
+            "Families",
+            "Members",
+            "Announcements",
+            "Requests",
+            "Marriage Aid"
+          ]
+        },
+        {
+          "name": "compact navigation closes after selection, dark theme and account settings stay usable",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    },
+    "announcement": {
+      "checks": [
+        {
+          "name": "publish, search, date/category-filter, view, edit and delete a fictional announcement",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    },
+    "offline-warm": {
+      "checks": [
+        {
+          "name": "cache a pending profile request before disconnecting the disposable API",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    },
+    "offline-queue": {
+      "checks": [
+        {
+          "name": "saved offline approval remains pending in Electron and reappears after renderer reload",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    },
+    "offline-reconnect": {
+      "checks": [
+        {
+          "name": "reconnected Electron applies the queued decision and clears the offline queue",
+          "pass": true
+        }
+      ],
+      "rendererExceptions": []
+    }
+  }
+}

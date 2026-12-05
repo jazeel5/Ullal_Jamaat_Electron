@@ -1,0 +1,56 @@
+{
+  "passed": [
+    "profile: cached read, durable offline decision, restart, reconnect, server acknowledgement",
+    "aid: cached read, durable offline decision, restart, reconnect, server acknowledgement",
+    "demise: cached read, durable offline decision, restart, reconnect, server acknowledgement",
+    "lost response: same decision replayed without reapplying the household mutation",
+    "other admin: conflict preserved locally and newer decision never overwritten",
+    "changed pending request: stale offline decision blocked before remote mutation",
+    "no production database or outbound message provider used"
+  ],
+  "checks": 7,
+  "api": "http://127.0.0.1:5003/api",
+  "database": "ullal_forms_qa_20261116",
+  "providers": {
+    "uploads": 3,
+    "deletes": 0,
+    "notificationsSuppressed": 0,
+    "mailSuppressed": 0,
+    "outboundSends": 0
+  },
+  "uiFixture": {
+    "route": "/user/process-update-request/6b139ad44015eccf72fdc60b",
+    "id": "6b139ad44015eccf72fdc60b",
+    "household": "QA Offline UI-PENDING"
+  },
+  "fixtures": [
+    {
+      "kind": "profile",
+      "id": "6b139ad34015eccf72fdc5d5"
+    },
+    {
+      "kind": "aid",
+      "id": "6b139ad34015eccf72fdc5de"
+    },
+    {
+      "kind": "demise",
+      "id": "6b139ad34015eccf72fdc5e7"
+    },
+    {
+      "kind": "profile",
+      "id": "6b139ad34015eccf72fdc5f0"
+    },
+    {
+      "kind": "profile",
+      "id": "6b139ad34015eccf72fdc5f9"
+    },
+    {
+      "kind": "profile",
+      "id": "6b139ad34015eccf72fdc602"
+    },
+    {
+      "kind": "profile",
+      "id": "6b139ad44015eccf72fdc60b"
+    }
+  ]
+}
