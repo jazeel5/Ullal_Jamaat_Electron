@@ -1,3 +1,4 @@
+import { matchesSearchTerms, searchTerms } from "@/lib/recordSearch";
 import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { useGlobalContext } from "../AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -164,27 +165,30 @@ const FacilityCardSkeleton = () => (
 
 // ============ Reusable Components ============
 
-const InfoCard = ({ title, icon: IconComponent, children, isLoading }) => (
-  <Card className="border-border/40 hover:shadow-md transition-shadow">
-    <CardHeader className="py-3">
-      <CardTitle className="text-sm flex items-center gap-2">
-        <IconComponent className="h-4 w-4 text-primary" />
-        {title}
-      </CardTitle>
-    </CardHeader>
-    <CardContent className="p-4">
-      {isLoading ? (
-        <div className="space-y-2">
-          {[...Array(3)].map((_, i) => (
-            <Skeleton key={i} className="h-5 w-full" />
-          ))}
-        </div>
-      ) : (
-        children
-      )}
-    </CardContent>
-  </Card>
-);
+function InfoCard({ title, icon, children, isLoading }) {
+  const IconComponent = icon;
+  return (
+    <Card className="border-border/40 hover:shadow-md transition-shadow">
+      <CardHeader className="py-3">
+        <CardTitle className="text-sm flex items-center gap-2">
+          <IconComponent className="h-4 w-4 text-primary" />
+          {title}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="p-4">
+        {isLoading ? (
+          <div className="space-y-2">
+            {[...Array(3)].map((_, i) => (
+              <Skeleton key={i} className="h-5 w-full" />
+            ))}
+          </div>
+        ) : (
+          children
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
 const DataRow = ({ label, value }) => (
   <div className="flex justify-between items-center border-b pb-2 mb-2 last:border-b-0 last:mb-0">
@@ -524,9 +528,10 @@ export default function Dashboard() {
 
   // Filter mohallas by search
   const filteredMohallas = useMemo(() => {
+    const terms = searchTerms(searchTerm);
     return (
       allmohalla?.mohallaData?.filter((mohalla) =>
-        mohalla.mohallaName?.toLowerCase().includes(searchTerm.toLowerCase())
+        matchesSearchTerms(terms, [mohalla.mohallaName, mohalla.kariyaDetails?.kariyaName])
       ) || []
     );
   }, [allmohalla, searchTerm]);
@@ -711,7 +716,7 @@ export default function Dashboard() {
             <div className="flex-1">
               <h1 className="text-4xl font-bold tracking-tight">Dashboard</h1>
               {isLoading ? (
-                <Skeleton className="h-4 w-96 mt-2" />
+                <Skeleton className="mt-2 h-4 w-96 max-w-full" />
               ) : (
                 <p className="text-sm text-muted-foreground mt-2">
                   {selectedMohalla
@@ -753,7 +758,7 @@ export default function Dashboard() {
                 variant={showFilterMenu ? "default" : "outline"}
               >
                 <Filter className="h-4 w-4" />
-                <span className="hidden sm:inline">Filter</span>
+                <span>Filter by mohalla</span>
               </Button>
 
               {showFilterMenu && (
@@ -766,6 +771,7 @@ export default function Dashboard() {
                       variant="ghost"
                       size="icon"
                       className="h-6 w-6"
+                      aria-label="Close mohalla filter"
                       onClick={() => setShowFilterMenu(false)}
                     >
                       <X className="h-4 w-4" />
@@ -776,7 +782,8 @@ export default function Dashboard() {
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
-                        placeholder="Search mohalla..."
+                        aria-label="Search dashboard mohallas"
+                        placeholder="Mohalla or kariya name"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         className="pl-10 h-9 text-sm"

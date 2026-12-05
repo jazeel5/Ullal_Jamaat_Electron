@@ -1,15 +1,9 @@
-import React, { useEffect, lazy, Suspense } from "react";
-import { HashRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
+import React, { useEffect, useRef, lazy, Suspense } from "react";
+import { HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Wifi, WifiOff, X, Loader2 } from "lucide-react";
 import { restoreClientSession } from "./lib/clientStartup";
 import Login from "./Pages/Login";
 import NavBar from "./Screen/Navbar/Navbar";
-// import Dashboard from "./Screen/Home/Dashboard";
-// import Family from "./Screen/Home/Family";
-// import SingleMohalla from "./Screen/Mohalla/SingleMohalla";
-// import SingleFamily from "./Screen/Family/SingleFamily";
-// import Population from "./Screen/Population/Population";
-// import ControlFamily from "./Screen/Family/ControleFamily";
 import { useGlobalContext } from "./Screen/AuthContext";
 import { Button } from "@/components/ui/button";
 import { AppUpdatesProvider } from "./components/AppUpdates";
@@ -25,10 +19,9 @@ const UpdateRequestsReview = lazy(() => import("./Screen/UpdateRequests/UpdateRe
 const Announcement = lazy(() => import("./Screen/Announcement/Announcement"));
 const MarriageAidReview = lazy(() => import("./Screen/MarriageAid/MarriageAidReview"));
 
-// Create a separate component that uses useLocation
 function AppContent() {
-  const location = useLocation(); // Now it's inside Router context
-  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const main = useRef(null);
   const {
     loading,
     isLoggedIn,
@@ -41,22 +34,17 @@ function AppContent() {
     setShowToast,
   } = useGlobalContext();
 
-  const ipcRenderer = window.ipcRenderer;
-
   useEffect(() => {
     let active = true;
     const checkLogin = async () => {
       try {
-        const userLoggedIn = await restoreClientSession(ipcRenderer, localStorage);
+        const userLoggedIn = await restoreClientSession(window.ipcRenderer, localStorage);
         if (!active) return;
         setIsLoggedIn(userLoggedIn);
-        if (!userLoggedIn) navigate("/");
-        else if (location.pathname === "/") navigate("/mohalla");
       } catch (error) {
         if (!active) return;
         console.warn("Session restore failed:", error.message);
         setIsLoggedIn(null);
-        navigate("/");
       } finally {
         if (active) setLoading(false);
       }
@@ -64,11 +52,9 @@ function AppContent() {
 
     checkLogin();
     return () => { active = false; };
-  }, []);
+  }, [setIsLoggedIn, setLoading]);
 
-  useEffect(() => {
-    if (!loading && !isLoggedIn && location.pathname !== "/") navigate("/");
-  }, [loading, isLoggedIn, location.pathname, navigate]);
+  useEffect(() => { main.current?.scrollTo(0, 0); }, [pathname]);
 
   // Loading Screen
   if (loading) {
@@ -80,18 +66,19 @@ function AppContent() {
     );
   }
 
-  return (
-    <div className={location.pathname === "/" ? "min-h-dvh" : "app-shell"}>
-      {/* Show Navbar for all routes except Login */}
-      {location.pathname !== "/" && <NavBar />}
+  if (!isLoggedIn && pathname !== "/") return <Navigate to="/" replace />;
+  if (isLoggedIn && pathname === "/") return <Navigate to="/dashboard" replace />;
 
-      <main className="app-main" id="main-content">
+  return (
+    <div className={pathname === "/" ? "min-h-dvh" : "app-shell"}>
+      {pathname !== "/" && <NavBar />}
+
+      <main className="app-main" id="main-content" ref={main}>
       <Suspense fallback={<div role="status" className="flex min-h-48 items-center justify-center gap-3 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Opening screen…</div>}>
       <Routes>
         <Route path="/" element={<Login />} />
         <Route path="/mohalla" element={<Mohalla />} />
 
-        {/* Commented Routes - Uncomment when ready */}
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/family" element={<Family />} />
         <Route path="/addfamily" element={<ControlFamily />} />
@@ -103,15 +90,14 @@ function AppContent() {
         <Route path="/announcements" element={<Announcement />} />
         <Route path="/marriage-aid-requests" element={<MarriageAidReview />} />
         
-        {/* 404 Route */}
-        {/* <Route path="*" element={<NotFound />} /> */}
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
       </Suspense>
       </main>
 
       {/* Toast Notification */}
       {showToast && (
-        <div className="fixed bottom-4 right-4 z-50 animate-in slide-in-from-bottom-5">
+        <div className="fixed bottom-4 left-4 right-4 z-50 sm:left-auto animate-in slide-in-from-bottom-5">
           <div
             className={`flex items-center gap-3 rounded-lg border p-4 shadow-lg backdrop-blur-sm transition-all ${
               isOnline
@@ -146,6 +132,7 @@ function AppContent() {
               variant="ghost"
               size="icon"
               onClick={() => setShowToast(false)}
+              aria-label="Dismiss connection message"
               className="h-7 w-7 ml-2"
             >
               <X className="h-4 w-4" />

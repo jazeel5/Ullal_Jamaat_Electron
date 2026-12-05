@@ -37,7 +37,7 @@ export function AppUpdatesProvider({ children }) {
         ...previous,
         status: "error",
         dialogOpen: true,
-        error: error.message || "Unable to contact the application updater. Please restart E-Jamaat and try again.",
+        error: error.message || "Unable to contact the application updater. Please restart Ullal Updates and try again.",
         retryAction: "check",
       }));
     }
@@ -49,13 +49,13 @@ export function AppUpdatesProvider({ children }) {
     ? "downloadUpdate"
     : state?.retryAction === "install" ? "quitAndInstall" : "checkForUpdates";
   const messages = {
-    idle: "Check for a newer version of E-Jamaat.",
+    idle: "Check for a newer version of Ullal Updates.",
     checking: "Checking for updates…",
-    available: `E-Jamaat ${state?.version} is available. Download it when you are ready.`,
-    "not-available": "You are using the latest version of E-Jamaat.",
-    downloading: state?.percent >= 100 ? "Download complete. Verifying the update…" : "Downloading the update. You can keep using E-Jamaat.",
+    available: `Ullal Updates ${state?.version} is available. Download it when you are ready.`,
+    "not-available": "You are using the latest version of Ullal Updates.",
+    downloading: state?.percent >= 100 ? "Download complete. Verifying the update…" : "Downloading the update. You can keep using Ullal Updates.",
     downloaded: `Version ${state?.version} is ready. Save your work before restarting to install it.`,
-    installing: "Restarting E-Jamaat to install the update…",
+    installing: "Restarting Ullal Updates to install the update…",
     error: "The update could not be completed. Your current version is still available.",
     unsupported: state?.error,
   };
@@ -69,7 +69,7 @@ export function AppUpdatesProvider({ children }) {
         <DialogContent onInteractOutside={(event) => event.preventDefault()}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Download className="h-5 w-5" /> E-Jamaat Updates
+              <Download className="h-5 w-5" /> Ullal Updates
             </DialogTitle>
             <DialogDescription>
               Installed version: {state?.currentVersion || "—"}
@@ -149,11 +149,12 @@ export function AppUpdateButton() {
       variant={["available", "downloaded"].includes(status) ? "default" : "outline"}
       size="sm"
       className="gap-2 shrink-0"
+      aria-label={label}
       title="Check for application updates"
       onClick={() => runAction("openUpdates")}
     >
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-      <span>{label}</span>
+      <span className="hidden sm:inline">{label}</span>
     </Button>
   );
 }

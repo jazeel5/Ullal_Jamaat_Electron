@@ -1,3 +1,4 @@
+import { matchesSearchTerms, searchTerms } from './recordSearch.js';
 import { requestSearchValues } from './requestPagination.js';
 import { recordWorkflow } from './offlineWorkflow.js';
 
@@ -111,7 +112,7 @@ export function indexUpdateRequests(requests = []) {
 }
 
 export function filterReviewIndex(entries, query = '', status = 'ALL') {
-  const term = String(query).trim().toLocaleLowerCase();
+  const terms = searchTerms(query);
   return entries.filter(entry => (status === 'ALL' || entry.status === status) &&
-    (!term || entry.searchValues.some(value => value.includes(term)))).map(entry => entry.request);
+    matchesSearchTerms(terms, entry.searchValues)).map(entry => entry.request);
 }

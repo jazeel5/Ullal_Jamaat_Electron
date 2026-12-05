@@ -27,51 +27,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import DocumentPreviewDialog from "@/components/DocumentPreviewDialog";
+import { matchesSearchTerms, searchTerms } from "@/lib/recordSearch";
 import { MemberCard } from "@/components/MemberCard";
 import { InfoSection } from "@/components/InfoSection";
-
-// ============ Image Dialog Component ============
-function ImageDialog({ open, onOpenChange, selectedImage, title }) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[88vh] overflow-y-auto sm:rounded-xl bg-background/95 backdrop-blur-md border border-border/40 shadow-2xl p-4 sm:p-6">
-        <div className="space-y-4">
-          <DialogHeader className="border-b pb-3 pr-8">
-            <DialogTitle className="text-lg sm:text-xl font-bold">{title}</DialogTitle>
-            <p className="text-xs text-muted-foreground mt-1">
-              Full Document Preview
-            </p>
-          </DialogHeader>
-
-          {selectedImage && (
-            <div className="space-y-4">
-              <div className="relative rounded-xl overflow-hidden shadow-xl bg-muted/30 p-2 sm:p-4 border border-border/30">
-                <img
-                  src={selectedImage}
-                  alt="Document"
-                  className="w-full h-auto object-contain rounded-lg max-h-[65vh] mx-auto"
-                />
-              </div>
-
-              <div className="flex items-center justify-between text-xs text-muted-foreground bg-muted/40 rounded-lg px-4 py-2.5 border border-border/20">
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
-                  <span className="font-medium">Document Loaded Successfully</span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 // ============ Loading Skeleton ============
 function SingleFamilySkeleton() {
@@ -79,7 +38,7 @@ function SingleFamilySkeleton() {
     <div className="directory-page">
       <div className="border-b bg-background px-4 py-6 flex-shrink-0">
         <Skeleton className="h-6 w-64 mb-4" />
-        <Skeleton className="h-8 w-80 mb-2" />
+        <Skeleton className="h-8 w-80 max-w-full mb-2" />
         <Skeleton className="h-4 w-40" />
       </div>
       <div className="flex-1 overflow-auto p-4">
@@ -125,9 +84,7 @@ export default function SingleFamily() {
 
   const [singleFamily, setSingleFamily] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedImage, setSelectedImage] = useState(null);
-  const [showImageDialog, setShowImageDialog] = useState(false);
-  const [imageTitle, setImageTitle] = useState("Document Preview");
+  const [preview, setPreview] = useState(null);
 
   // Fetch family data with multiple ID key checks & location.state fallback
   useEffect(() => {
@@ -153,9 +110,7 @@ export default function SingleFamily() {
   // Handle image click
   const handleImageClick = useCallback(
     (imageUrl, title = "Document Preview") => {
-      setSelectedImage(imageUrl);
-      setImageTitle(title);
-      setShowImageDialog(true);
+      setPreview({ url: imageUrl, title });
     },
     []
   );
@@ -179,27 +134,16 @@ export default function SingleFamily() {
       academicStats: singleFamily?.academicEducationCounts || [],
       maritalStats: singleFamily?.maritalStatusCounts || [],
       religiousStats: singleFamily?.religiousEducationCounts || [],
-      disabilityCount: (
-        singleFamily?.disablityCounts?.filter(
-          (item) => item?.disablity === "yes"
-        ) || []
-      ).reduce((acc, curr) => acc + (curr?.count || 0), 0),
     };
   }, [singleFamily]);
 
   // Filter members by search - memoized
   const filteredMembers = useMemo(() => {
     if (!familyData || !familyData.members) return [];
-    return familyData.members.filter((member) =>
-      [
-        member?.fullName,
-        member?.occupation,
-        member?.relationToOwner,
-        member?.gender,
-      ].some((field) =>
-        field?.toLowerCase?.().includes(searchTerm.toLowerCase())
-      )
-    );
+    const terms = searchTerms(searchTerm);
+    return familyData.members.filter(member => matchesSearchTerms(terms, [
+      member?.fullName, member?.occupation, member?.relationToOwner, member?.gender,
+    ]));
   }, [familyData, searchTerm]);
 
   if (!singleFamily || !familyData) {
@@ -232,7 +176,6 @@ export default function SingleFamily() {
     academicStats,
     maritalStats,
     religiousStats,
-    disabilityCount,
   } = familyData;
 
   // Helper function to check if ration card is available
@@ -246,6 +189,7 @@ export default function SingleFamily() {
     );
   };
 
+  const returnTo = location.state?.returnTo;
   const hasRationCard = getrationCardStatus();
   const rationCardType = basicDetail?.rationCard || "Not Available";
   const hasRationCardDoc = basicDetail?.rationCardDoc;
@@ -255,30 +199,13 @@ export default function SingleFamily() {
       {/* Header */}
       <div className="border-b bg-background px-4 py-6 flex-shrink-0">
         {/* Breadcrumb */}
-        <div className="flex items-center gap-2 mb-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => navigate("/mohalla")}
-            className="h-8 w-8"
-          >
-            <ArrowLeft className="h-4 w-4" />
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Button asChild variant="ghost" size="sm">
+            <Link to={returnTo || (mohalla_id ? `/singlemohalla/${mohalla_id}` : "/family")}>
+              <ArrowLeft /> {returnTo === "/population" ? "Members" : returnTo === "/family" || !mohalla_id ? "Family directory" : mohallaName || "Mohalla"}
+            </Link>
           </Button>
-          <Link
-            to="/mohalla"
-            className="text-sm text-muted-foreground hover:text-foreground"
-          >
-            Mohalla
-          </Link>
-          <span className="text-muted-foreground">/</span>
-          <button
-            onClick={() => navigate(`/singlemohalla/${mohalla_id}`)}
-            className="text-sm text-muted-foreground hover:text-foreground"
-          >
-            {mohallaName}
-          </button>
-          <span className="text-muted-foreground">/</span>
-          <span className="text-sm font-medium">#{basicDetail?.doorNumber}</span>
+          {basicDetail?.doorNumber && <span className="text-sm text-muted-foreground">Door {basicDetail.doorNumber}</span>}
         </div>
 
         {/* Title */}
@@ -655,7 +582,8 @@ export default function SingleFamily() {
               <div className="relative w-full sm:w-80">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Search members..."
+                  aria-label="Search household members"
+                  placeholder="Name, role or occupation"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-10"
@@ -697,12 +625,7 @@ export default function SingleFamily() {
       </div>
 
       {/* Image Dialog */}
-      <ImageDialog
-        open={showImageDialog}
-        onOpenChange={setShowImageDialog}
-        selectedImage={selectedImage}
-        title={imageTitle}
-      />
+      <DocumentPreviewDialog preview={preview} onClose={() => setPreview(null)} />
     </div>
   );
 }

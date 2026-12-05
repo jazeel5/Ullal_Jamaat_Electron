@@ -39,7 +39,7 @@ export function DataTablePagination({
               onPageChange(1);
             }}
           >
-            <SelectTrigger className="h-8 w-[70px]">
+            <SelectTrigger aria-label="Rows per page" className="h-8 w-[70px]">
               <SelectValue placeholder={pageSize} />
             </SelectTrigger>
             <SelectContent side="top">
@@ -56,7 +56,7 @@ export function DataTablePagination({
         </div>
       </div>
 
-      <div className="flex items-center space-x-2">
+      <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-muted-foreground">
           {startItem}–{endItem} of {count}
         </p>

@@ -1256,7 +1256,7 @@ export default function ControlFamily() {
         </p>
       </div>
 
-      <ol className="grid grid-cols-3 gap-3" aria-label="Household form steps">{['Household','Members','Review'].map((label,index) => <li key={label} aria-current={step === index ? 'step' : undefined} className={`flex items-center gap-2 rounded-xl border p-3 text-sm ${step === index ? 'border-primary bg-primary/5 font-semibold text-primary' : 'bg-card text-muted-foreground'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs ${step === index ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{index+1}</span>{label}</li>)}</ol>
+      <ol className="workflow-steps" aria-label="Household form steps">{['Household','Members','Review'].map((label,index) => <li key={label} aria-current={step === index ? 'step' : undefined} className={`workflow-step rounded-xl border p-2 text-sm sm:p-3 ${step === index ? 'border-primary bg-primary/5 font-semibold text-primary' : 'bg-card text-muted-foreground'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs ${step === index ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{index+1}</span>{label}</li>)}</ol>
       <form onSubmit={handleSubmit} noValidate className="space-y-6">
         <fieldset disabled={loading || offlineSaved} className="contents">
         {/* Household step */}
@@ -1366,7 +1366,7 @@ export default function ControlFamily() {
               </div>
 
               {/* House Address */}
-              <div className="space-y-2">
+              <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="houseAddress">House Address</Label>
                 <Input
                   id="houseAddress"
@@ -2047,7 +2047,7 @@ export default function ControlFamily() {
 
         </fieldset>
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/95 p-4 shadow-sm backdrop-blur">
-          <p className="text-xs text-muted-foreground">Step {step+1} of 3</p><div className="flex gap-3"><Button type="button" variant="outline" disabled={loading} onClick={() => !offlineSaved && step > 0 ? (setStep(value => value - 1),setError('')) : nav('/family')}>{offlineSaved ? 'Back to households' : step > 0 ? 'Back' : 'Cancel'}</Button><Button type="submit" disabled={loading} className="min-w-36">{loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving…</> : offlineSaved ? 'Back to households' : step < 2 ? 'Continue' : family_id ? 'Save changes' : 'Register household'}</Button></div>
+          <p className="text-xs text-muted-foreground">Step {step+1} of 3</p><div className="flex flex-wrap gap-2 sm:gap-3"><Button type="button" variant="outline" disabled={loading} onClick={() => !offlineSaved && step > 0 ? (setStep(value => value - 1),setError('')) : nav('/family')}>{offlineSaved ? 'Back to households' : step > 0 ? 'Back' : 'Cancel'}</Button><Button type="submit" disabled={loading} className="min-w-36">{loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving…</> : offlineSaved ? 'Back to households' : step < 2 ? 'Continue' : family_id ? 'Save changes' : 'Register household'}</Button></div>
         </div>
       </form>
     </div>

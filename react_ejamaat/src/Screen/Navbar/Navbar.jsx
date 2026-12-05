@@ -1,6 +1,6 @@
 import { apiFetch as fetch } from "../../lib/apiClient";
 import React, { useState, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Home,
   Building2,
@@ -24,6 +24,9 @@ import {
   Bell,
   Megaphone,
   Coins,
+  Menu,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { useGlobalContext } from "../AuthContext";
 import { Button } from "@/components/ui/button";
@@ -48,7 +51,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import UserSettingsDrawer from "./UserSettingsDrawer";
 import { useTheme } from "../ThemeProvider";
-import Logo from "../Logo/Logo";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { AppUpdateButton } from "@/components/AppUpdates";
 import OfflineChanges from '@/components/OfflineChanges';
 
@@ -337,11 +340,13 @@ export default function NavBar() {
     deleteAllImages,
     getStorageStats,
     isOnline,
+    workflowState,
     logout,
   } = useGlobalContext();
 
   const navigate = useNavigate();
   const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [storageStatsOpen, setStorageStatsOpen] = useState(false);
   const [storageStats, setStorageStats] = useState(null);
@@ -350,41 +355,36 @@ export default function NavBar() {
   const [pendingAidCount, setPendingAidCount] = useState(0);
 
   useEffect(() => {
-    let intervalId;
-    const fetchCount = async () => {
-      try {
-        const res = await fetch("http://localhost:5002/api/user/update-requests/count");
-        const data = await res.json();
-        if (data && data.success) {
-          setPendingUpdateCount(data.count || 0);
-        }
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeDesktopMenu = event => { if (event.matches) setMenuOpen(false); };
+    desktop.addEventListener("change", closeDesktopMenu);
+    return () => desktop.removeEventListener("change", closeDesktopMenu);
+  }, []);
 
-        const aidRes = await fetch("http://localhost:5002/api/marriage-aid/pending-count");
-        const aidData = await aidRes.json();
-        if (aidData && aidData.success) {
-          setPendingAidCount(aidData.count || 0);
-        }
+  useEffect(() => {
+    let active = true;
+    const refreshCount = async (url, update) => {
+      try {
+        const response = await fetch(url);
+        const data = await response.json();
+        if (active && data?.success) update(data.count || 0);
       } catch {
-        // Silently ignore if server offline
+        // Keep the last successful count during a connection loss.
       }
     };
-
-    fetchCount();
-    intervalId = setInterval(fetchCount, 8000);
-
-    return () => {
-      if (intervalId) clearInterval(intervalId);
+    const refreshCounts = () => {
+      void refreshCount("http://localhost:5002/api/user/update-requests/count", setPendingUpdateCount);
+      void refreshCount("http://localhost:5002/api/marriage-aid/pending-count", setPendingAidCount);
     };
+    refreshCounts();
+    const interval = setInterval(refreshCounts, 8000);
+    return () => { active = false; clearInterval(interval); };
   }, [isOnline]);
 
-  const handleNavigate = async (route) => {
-    if (route === "logout") {
-      const result = await logout();
-      if (!result.success) console.warn(result.message);
-      navigate("/", { replace: true });
-    } else {
-      navigate(`/${route}`);
-    }
+  const handleLogout = async () => {
+    const result = await logout();
+    if (!result.success) console.warn(result.message);
+    navigate("/", { replace: true });
   };
 
   const navButtons = [
@@ -396,11 +396,13 @@ export default function NavBar() {
     {
       path: "/mohalla",
       label: "Mohalla",
+      childPaths: ["/singlemohalla/"],
       icon: Building2,
     },
     {
       path: "/family",
       label: "Families",
+      childPaths: ["/addfamily/", "/singlefamily/"],
       icon: Users,
     },
     {
@@ -466,67 +468,67 @@ export default function NavBar() {
       .slice(0, 2);
   };
 
+  const connected = isOnline && workflowState?.online !== false;
+  const path = location.pathname;
+  const current = navButtons.find(item => item.path === path || (item.childPaths || []).some(prefix => (path + "/").startsWith(prefix)));
+  const navigation = (
+    <nav aria-label="Main navigation" className="client-nav-links">
+      {navButtons.map(button => {
+        const { path: destination, label, icon, badge } = button;
+        const Icon = icon;
+        return (
+          <Link key={destination} to={destination} onClick={() => setMenuOpen(false)}
+            aria-current={current?.path === destination ? "page" : undefined} className="client-nav-link">
+            <Icon size={19} aria-hidden="true" />
+            <span>{label}</span>
+            {badge > 0 && <span className="client-nav-badge" aria-label={`${badge} pending`}>{badge}</span>}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+
   return (
     <>
-      <nav className="sticky top-0 z-40 border-b border-border/80 bg-card/95 backdrop-blur-xl">
-        <div className="client-nav">
-          {/* Left Section - Logo & Navigation */}
-          <div className="contents">
-            {/* Logo */}
-            <Logo />
-            {/* Navigation Buttons */}
-            <div className="client-nav-tabs" aria-label="Main navigation">
-              {navButtons.map((btn) => {
-                const Icon = btn.icon;
-                const isActive = location.pathname === btn.path;
+      <aside className="client-sidebar">
+        <Link to="/dashboard" className="client-brand">
+          <img src="./logo.png" alt="" />
+          <span>Ullal Updates</span>
+        </Link>
+        {navigation}
+        <div className="client-sidebar-status">
+          {connected ? <Wifi size={16} /> : <WifiOff size={16} />}
+          <span>{connected ? "Connected" : "Offline"}</span>
+        </div>
+      </aside>
 
-                return (
-                  <Button
-                    key={btn.path}
-                    variant={isActive ? "default" : "ghost"}
-                    onClick={() => handleNavigate(btn.path.slice(1))}
-                    aria-current={isActive ? "page" : undefined}
-                    className={cn("relative gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs xl:text-sm", isActive && "shadow-sm")}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{btn.label}</span>
-                    {btn.badge > 0 && (
-                      <span className="ml-1 flex h-4 w-4 items-center justify-center rounded-full bg-amber-600 text-[10px] font-bold text-white shadow">
-                        {btn.badge}
-                      </span>
-                    )}
-                  </Button>
-                );
-              })}
-            </div>
-          </div>
+      <header className="client-topbar">
+        <div className="client-topbar-start">
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger asChild>
+              <Button variant="ghost" size="icon" className="client-menu-trigger" aria-label="Open navigation"><Menu /></Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="client-menu-sheet w-[min(18rem,90vw)] overflow-y-auto">
+              <SheetHeader className="border-b pr-12">
+                <SheetTitle>Ullal Updates</SheetTitle>
+                <SheetDescription className="sr-only">Main application navigation</SheetDescription>
+              </SheetHeader>
+              {navigation}
+            </SheetContent>
+          </Sheet>
+          <span className="client-section-name">{current?.label || "Ullal Updates"}</span>
+        </div>
 
-          {/* Right Section - Actions */}
-          <div className="client-nav-actions">
-            <OfflineChanges />
-            <AppUpdateButton />
-            {/* Sync Status/Button */}
-            {isOnline && (
-              <>
-                {syncing ? (
-                  <div className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    <span className="hidden sm:inline">Syncing...</span>
-                  </div>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => SyncData(true)}
-                    disabled={loading}
-                    className="gap-2"
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    <span className="hidden sm:inline">Sync</span>
-                  </Button>
-                )}
-              </>
-            )}
+        <div className="client-nav-actions">
+          <OfflineChanges />
+          <AppUpdateButton />
+          {isOnline && (
+            <Button variant="outline" size="sm" onClick={() => SyncData(true)}
+              disabled={loading || syncing} aria-label={syncing ? "Syncing" : "Sync"} className="gap-2">
+              <RefreshCw className={cn("size-4", syncing && "animate-spin")} />
+              <span className="hidden sm:inline">{syncing ? "Syncing…" : "Sync"}</span>
+            </Button>
+          )}
 
             {/* Settings Dropdown */}
             <DropdownMenu>
@@ -573,7 +575,7 @@ export default function NavBar() {
 
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  onClick={() => handleNavigate("logout")}
+                  onClick={handleLogout}
                   className="text-destructive focus:text-destructive"
                 >
                   <LogOut className="mr-2 h-4 w-4" />
@@ -598,8 +600,7 @@ export default function NavBar() {
               </Avatar>
             </Button>
           </div>
-        </div>
-      </nav>
+      </header>
 
       {/* User Settings Drawer */}
       {drawerOpen && (

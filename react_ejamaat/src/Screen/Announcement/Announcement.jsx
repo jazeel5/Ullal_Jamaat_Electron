@@ -1,3 +1,5 @@
+import { RecordSearch } from "@/components/Directory";
+import { matchesSearchTerms, searchTerms } from "@/lib/recordSearch";
 import { canDeleteAnnouncement } from "../../lib/announcementAccess";
 import { apiFetch as fetch } from "../../lib/apiClient";
 import RequestPagination from "../UpdateRequests/RequestPagination";
@@ -10,7 +12,6 @@ import { useGlobalContext } from "../AuthContext";
 import {
   Megaphone,
   Plus,
-  Search,
   RefreshCw,
   Trash2,
   Edit3,
@@ -110,7 +111,6 @@ export default function Announcement() {
   const [eventDate, setEventDate] = useState("");
   const [expireDate, setExpireDate] = useState("");
   const [isPinned, setIsPinned] = useState(false);
-  const [createdByName, setCreatedByName] = useState("Jamaat Committee");
   const [imageDocs, setImageDocs] = useState([]);
   const [imagePreviews, setImagePreviews] = useState([]);
 
@@ -232,7 +232,6 @@ export default function Announcement() {
     setEventDate("");
     setExpireDate("");
     setIsPinned(false);
-    setCreatedByName("Jamaat Committee");
     setImageDocs([]);
     setImagePreviews([]);
     setTargetKariyas(kariyas.map((k) => k._id));
@@ -252,7 +251,6 @@ export default function Announcement() {
     setEventDate(item.eventDate ? new Date(item.eventDate).toISOString().slice(0, 10) : "");
     setExpireDate(item.expireDate ? new Date(item.expireDate).toISOString().slice(0, 10) : "");
     setIsPinned(Boolean(item.isPinned));
-    setCreatedByName(item.createdByName || "Jamaat Committee");
     setImageDocs(item.imageDocs || (item.imageDoc ? [item.imageDoc] : []));
     setImagePreviews(item.imageDocs || (item.imageDoc ? [item.imageDoc] : []));
 
@@ -324,7 +322,6 @@ export default function Announcement() {
         isPinned,
         targetKariyas: audienceMode === 'ALL' ? [] : targetKariyas,
         targetMohallas: audienceMode === 'ALL' ? [] : targetMohallas,
-        createdByName,
         imageDocs,
         imageDoc: imageDocs.length > 0 ? imageDocs[0] : "",
       };
@@ -376,6 +373,7 @@ export default function Announcement() {
 
   // Filtered List
   const filteredAnnouncements = useMemo(() => {
+    const terms = searchTerms(searchTerm);
     return announcements.filter((item) => {
       const expired = isExpired(item);
 
@@ -386,17 +384,11 @@ export default function Announcement() {
         return false;
       }
       if (!matchesAnnouncementDates(item,dateFrom,dateTo)) return false;
-      if (searchTerm.trim() !== "") {
-        const term = searchTerm.toLowerCase();
-        const matchesTitle = item.title?.toLowerCase().includes(term);
-        const matchesDesc = item.description?.toLowerCase().includes(term);
-        const matchesCategory = item.category?.toLowerCase().includes(term);
-        if (!matchesTitle && !matchesDesc && !matchesCategory) return false;
-      }
-      return true;
+      return matchesSearchTerms(terms, [item.title, item.description, item.category, item.createdByName]);
     });
   }, [announcements, activeTab, selectedCategory, searchTerm, dateFrom, dateTo]);
   const pagination = paginateItems(filteredAnnouncements,page,pageSize);
+  const hasFilters = Boolean(searchTerm.trim() || selectedCategory !== "ALL" || dateFrom || dateTo);
   const changeTab = tab => { setActiveTab(tab); setPage(1); };
   const closeComposer = open => { if (!submitting) { setDialogOpen(open); if (!open) { uploadGeneration.current++; setUploadingImages(false); } } };
 
@@ -544,27 +536,14 @@ export default function Announcement() {
       <Card className="border-border/60 shadow-sm">
         <CardContent className="pt-4 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="lg:col-span-2 relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search announcements by title or description..."
-                value={searchTerm}
-                onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
-                className="pl-9 text-sm"
-              />
-              {searchTerm && (
-                <button
-                  onClick={() => { setSearchTerm(""); setPage(1); }}
-                  className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+            <div className="lg:col-span-3">
+              <RecordSearch label="Search announcements" placeholder="Title, description, category or publisher"
+                value={searchTerm} onChange={value => { setSearchTerm(value); setPage(1); }} />
             </div>
 
             <div>
               <Select value={selectedCategory} onValueChange={value => { setSelectedCategory(value); setPage(1); }}>
-                <SelectTrigger className="text-sm">
+                <SelectTrigger aria-label="Announcement category" className="w-full text-sm">
                   <SelectValue placeholder="Category Filter" />
                 </SelectTrigger>
                 <SelectContent>
@@ -581,7 +560,7 @@ export default function Announcement() {
           <div className="flex flex-wrap items-end gap-3 border-t pt-4">
             <label className="min-w-40 flex-1 space-y-2 text-xs font-medium text-muted-foreground">Published from<Input type="date" aria-label="Published from" value={dateFrom} max={dateTo || undefined} onChange={event => { setDateFrom(event.target.value); setPage(1); }} /></label>
             <label className="min-w-40 flex-1 space-y-2 text-xs font-medium text-muted-foreground">Published through<Input type="date" aria-label="Published through" value={dateTo} min={dateFrom || undefined} onChange={event => { setDateTo(event.target.value); setPage(1); }} /></label>
-            <Button type="button" variant="outline" onClick={() => { setSearchTerm(''); setSelectedCategory('ALL'); setDateFrom(''); setDateTo(''); setPage(1); }} className="min-w-32 justify-center">Clear filters</Button>
+            <Button type="button" variant="outline" onClick={() => { setSearchTerm(''); setSelectedCategory('ALL'); setDateFrom(''); setDateTo(''); setPage(1); }} disabled={!hasFilters} className="min-w-32 justify-center">Clear filters</Button>
           </div>
         </CardContent>
       </Card>
@@ -604,10 +583,10 @@ export default function Announcement() {
         <Card className="border-border/60 p-12 text-center text-muted-foreground space-y-3">
           <Megaphone className="h-10 w-10 mx-auto opacity-40" />
           <p className="text-base font-semibold">
-            {activeTab === "HISTORY" ? "No expired announcements in history" : "No active announcements found"}
+            {hasFilters ? "No matching announcements" : activeTab === "HISTORY" ? "No expired announcements in history" : "No active announcements found"}
           </p>
           <p className="text-xs">
-            {activeTab === "HISTORY"
+            {hasFilters ? "Adjust the search, category, or dates." : activeTab === "HISTORY"
               ? "Notices with past expiration dates will be automatically archived here."
               : 'Click "New Announcement" above to publish a notice.'}
           </p>
@@ -713,7 +692,7 @@ export default function Announcement() {
                     size="icon"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground"
                     onClick={() => handleOpenView(item)}
-                    title="View Details"
+                    title="View Details" aria-label="View Details"
                   >
                     <Eye className="h-4 w-4" />
                   </Button>
@@ -723,7 +702,7 @@ export default function Announcement() {
                     size="icon"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground"
                     onClick={() => handleOpenEdit(item)}
-                    title="Edit Announcement"
+                    title="Edit Announcement" aria-label="Edit Announcement"
                   >
                     <Edit3 className="h-4 w-4" />
                   </Button>
@@ -733,7 +712,7 @@ export default function Announcement() {
                     size="icon"
                     className="h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
                     onClick={() => confirmDelete(item)}
-                    title="Delete Announcement"
+                    title="Delete Announcement" aria-label="Delete Announcement"
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button> : null}
@@ -764,14 +743,15 @@ export default function Announcement() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="shrink-0 border-b px-5 py-4 sm:px-6"><ol className="grid grid-cols-3 gap-3" aria-label="Announcement steps">{['Notice','Audience','Schedule & images'].map((label,index) => <li key={label} aria-current={composeStep === index ? 'step' : undefined} className={`flex items-center gap-2 text-xs ${composeStep === index ? 'font-semibold text-primary' : 'text-muted-foreground'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${composeStep === index ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{index + 1}</span>{label}</li>)}</ol></div>
+          <div className="shrink-0 border-b px-5 py-4 sm:px-6"><ol className="workflow-steps" aria-label="Announcement steps">{['Notice','Audience','Schedule & images'].map((label,index) => <li key={label} aria-current={composeStep === index ? 'step' : undefined} className={`workflow-step text-xs ${composeStep === index ? 'font-semibold text-primary' : 'text-muted-foreground'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${composeStep === index ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{index + 1}</span>{label}</li>)}</ol></div>
           <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
               {formError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{formError}</p>}
               {composeStep === 0 && <>
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-foreground">Title *</label>
+              <label htmlFor="notice-title" className="text-xs font-semibold text-foreground">Title *</label>
               <Input
+                id="notice-title"
                 placeholder="e.g., General Body Meeting Notice / Janazah Announcement"
                 value={title}
                 maxLength={200}
@@ -782,8 +762,9 @@ export default function Announcement() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-foreground">Announcement Content / Description *</label>
+              <label htmlFor="notice-description" className="text-xs font-semibold text-foreground">Description *</label>
               <textarea
+                id="notice-description"
                 rows={5}
                 placeholder="Write full details, timings, location, and details of notice..."
                 value={description}
@@ -935,16 +916,6 @@ export default function Announcement() {
                   className="text-sm border-amber-300 dark:border-amber-700"
                 />
               </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-foreground">Publisher Name</label>
-              <Input
-                value={createdByName}
-                onChange={(e) => setCreatedByName(e.target.value)}
-                placeholder="e.g. Jamaat Admin"
-                className="text-sm"
-              />
             </div>
 
             <div className="flex items-center gap-2 pt-1">
@@ -1161,7 +1132,7 @@ export default function Announcement() {
                   <span className="text-xs font-semibold uppercase text-muted-foreground tracking-wider block">
                     Announcement Notice Details:
                   </span>
-                  <div className="p-4 rounded-xl bg-muted/20 border text-sm text-foreground whitespace-pre-wrap leading-relaxed">
+                  <div className="p-4 rounded-xl bg-muted/20 border text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">
                     {viewEntry.description}
                   </div>
                 </div>

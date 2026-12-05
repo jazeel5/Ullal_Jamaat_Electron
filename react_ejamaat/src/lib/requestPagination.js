@@ -1,3 +1,5 @@
+import { matchesSearchTerms, normalizeSearch, searchTerms } from "./recordSearch.js";
+
 /** Keep filtered request pages valid after refreshes, decisions, and page-size changes. */
 export function paginateItems(items, requestedPage = 1, requestedSize = 10) {
   const records = Array.isArray(items) ? items : [];
@@ -16,12 +18,10 @@ export function paginateItems(items, requestedPage = 1, requestedSize = 10) {
 }
 
 export function requestSearchValues(record) {
-  const values = ['houseOwnerName', 'applicantName', 'memberName', 'spouseName', 'deceasedName', 'doorNumber', 'form_no', 'contactMobile'];
-  return values.map(key => String(record?.[key] ?? '').toLocaleLowerCase());
+  const values = ['houseOwnerName', 'applicantName', 'memberName', 'spouseName', 'deceasedName', 'doorNumber', 'form_no', 'contactMobile', 'mobileNumber'];
+  return [...values.map(key => record?.[key]), record?.mohalla_id?.mohallaName, record?.kariya_id?.kariyaName].map(normalizeSearch);
 }
 
 export function matchesRequestSearch(record, query = '') {
-  const term = String(query).trim().toLocaleLowerCase();
-  if (!term) return true;
-  return requestSearchValues(record).some(value => value.includes(term));
+  return matchesSearchTerms(searchTerms(query), requestSearchValues(record));
 }
