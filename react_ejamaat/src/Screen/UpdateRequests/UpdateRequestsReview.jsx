@@ -4,10 +4,10 @@ import DocumentPreviewDialog from '../../components/DocumentPreviewDialog';
 import { fetchMarriageAidRequests, submitAidDecision } from '../../lib/marriageAidReview';
 import RequestPagination from './RequestPagination';
 import OfflineWorkflowNotice, { OfflineWorkflowBadge } from './OfflineWorkflowNotice';
-import { addQueuedWorkflow, canChangeWorkflowRecord, isQueuedResponse, workflowEvent } from '../../lib/offlineWorkflow';
+import { addQueuedWorkflow, canChangeWorkflowRecord, isOutdatedHouseholdReview, isQueuedResponse, needsWorkflowReview, recordWorkflow, workflowEvent } from '../../lib/offlineWorkflow';
 import { paginateItems } from '../../lib/requestPagination';
 import { canReviewRequest, changedRequestFields, filterReviewIndex, indexReviewRequests, indexUpdateRequests, previousRequestMember, profileDecisionLabel, profileReviewDraft, profileReviewFields, requestsForReviewTab } from '../../lib/requestReview';
-import { fetchProfileRequests, loadReviewInbox, readReviewResponse, refreshReviewConflict, submitDemiseDecision, submitProfileDecision } from '../../lib/requestLifecycle';
+import { applyReviewRecord, fetchProfileRequests, loadReviewInbox, readReviewResponse, refreshReviewConflict, submitDemiseDecision, submitProfileDecision } from '../../lib/requestLifecycle';
 import { apiFetch as fetch } from "../../lib/apiClient";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useGlobalContext } from "../AuthContext";
@@ -39,6 +39,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 
 const fieldLabels = {
   form_no: "Form Number",
@@ -91,8 +92,8 @@ const memberPropLabels = {
 
 export default function UpdateRequestsReview() {
   const globalContext = useGlobalContext();
-  const loadFreshData = globalContext?.loadFreshData;
-  const SyncData = globalContext?.SyncData;
+  const refreshReviewedHousehold = globalContext?.refreshReviewedHousehold;
+  const discardRequestWorkflow = globalContext?.discardRequestWorkflow;
 
   // Active Tab State: PROFILE_UPDATES | MARRIAGE_REGISTRATION | MARRIAGE_AID | DEATH_CERTIFICATE
   const [activeTab, setActiveTab] = useState("PROFILE_UPDATES");
@@ -104,7 +105,12 @@ export default function UpdateRequestsReview() {
   const [offlineMetadata, setOfflineMetadata] = useState({});
   const selectedModule = activeTab === 'MARRIAGE_AID' ? 'Assistance' : 'Updates';
   const selectedPrefix = activeTab === 'MARRIAGE_AID' ? '/marriage-aid/' : '/user/';
-  const canReview = canReviewRequest(selectedRequest) && canChangeWorkflowRecord(selectedRequest,offlineMetadata[selectedModule],selectedPrefix);
+  const [outdatedRequestId, setOutdatedRequestId] = useState(null);
+  const selectedWorkflow = recordWorkflow(selectedRequest, offlineMetadata[selectedModule], selectedPrefix);
+  const outdatedReview = selectedRequest?.status === 'Pending' &&
+    (selectedRequest._id === outdatedRequestId || isOutdatedHouseholdReview(selectedWorkflow));
+  const resolveReview = outdatedReview || needsWorkflowReview(selectedWorkflow);
+  const canReview = canReviewRequest(selectedRequest) && !selectedWorkflow && !outdatedReview;
   const selectedChangedFields = useMemo(() => new Set(changedRequestFields(selectedRequest)), [selectedRequest]);
   const [detailOpen, setDetailOpen] = useState(false);
   const [demiseReview, setDemiseReview] = useState(null);
@@ -122,6 +128,8 @@ export default function UpdateRequestsReview() {
   const [reviewError, setReviewError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [householdRefreshWarning, setHouseholdRefreshWarning] = useState('');
   const [processing, setProcessing] = useState(false);
   
   // State for per-field decisions: { fieldName: true (approved) / false (rejected) }
@@ -142,6 +150,7 @@ export default function UpdateRequestsReview() {
   const [aidDecisionError, setAidDecisionError] = useState("");
   const aidDecisionInFlight = useRef(false);
   const fetchRevision = useRef(0);
+  const householdRefresh = useRef(Promise.resolve());
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const [loadError, setLoadError] = useState("");
@@ -152,9 +161,10 @@ export default function UpdateRequestsReview() {
   // Demise Reports Separate Table State
   const [demiseReports, setDemiseReports] = useState([]);
 
-  const fetchAllSubmissions = useCallback(async () => {
+  const fetchAllSubmissions = useCallback(async ({ background = false } = {}) => {
     const revision = ++fetchRevision.current;
-    setLoading(true); setLoadError('');
+    if (!background) setRefreshing(true);
+    setLoadError('');
     let historyNotice = '';
     const metadata = {};
     const loadList = async (route, key) => {
@@ -185,35 +195,62 @@ export default function UpdateRequestsReview() {
     } catch (error) {
       if (fetchRevision.current === revision) setLoadError(error.message);
     } finally {
-      if (fetchRevision.current === revision) setLoading(false);
+      if (fetchRevision.current === revision) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     const revision = fetchRevision;
-    const onSyncChange = () => { setSuccessMessage(''); fetchAllSubmissions(); };
+    const onSyncChange = event => {
+      if (!aidDecisionInFlight.current && !event.detail?.syncing) fetchAllSubmissions({ background: true });
+    };
     fetchAllSubmissions();
     window.addEventListener(workflowEvent, onSyncChange);
     return () => { revision.current++; window.removeEventListener(workflowEvent, onSyncChange); };
   }, [fetchAllSubmissions]);
 
+  const startDecision = () => {
+    // Discard reads started before this decision so a pending snapshot cannot replace it.
+    fetchRevision.current++;
+    setRefreshing(false);
+    aidDecisionInFlight.current = true;
+    setProcessing(true);
+    setSuccessMessage('');
+  };
+
+  const applyConfirmedDecision = (module, result, record, updateList) => {
+    if (result.offline) {
+      setOfflineMetadata(previous => ({ ...previous, [module]: result.offline }));
+    }
+    if (record?._id) updateList(previous => applyReviewRecord(previous, record));
+    else fetchAllSubmissions({ background: true });
+  };
+
+  const refreshHouseholdDirectory = id => {
+    if (!refreshReviewedHousehold) return;
+    householdRefresh.current = householdRefresh.current
+      .then(() => refreshReviewedHousehold(id))
+      .then(() => setHouseholdRefreshWarning(''))
+      .catch(() => setHouseholdRefreshWarning('The decision was saved. Use Sync to refresh the household directory.'));
+  };
+
   const handleProcessDemiseReport = async (reportId, action) => {
     if (aidDecisionInFlight.current || !canChangeWorkflowRecord(demiseReview,offlineMetadata.Demise,'/demise-report/')) return;
-    aidDecisionInFlight.current = true; setProcessing(true); setReviewError('');
+    startDecision(); setReviewError('');
     try {
       const result = await submitDemiseDecision(reportId, action, demiseRejectionReason, fetch);
       setDemiseReview(null);
       if (isQueuedResponse(result)) {
         setOfflineMetadata(previous => ({...previous,Demise:addQueuedWorkflow(previous.Demise,result,{resourceId:reportId,route:`/demise-report/process/${reportId}`})}));
         setSuccessMessage('Demise report decision saved on this desktop. Awaiting sync; the household record has not changed.');
-        await fetchAllSubmissions(); return;
+        return;
       }
+      applyConfirmedDecision('Demise', result, result.report, setDemiseReports);
       setSuccessMessage(action === 'APPROVE' ? 'Demise report approved.' : 'Demise report rejected.');
-      await fetchAllSubmissions();
-      try {
-        if (loadFreshData) await loadFreshData();
-        else if (SyncData) await SyncData(true);
-      } catch { setLoadError('The report was processed, but household data could not refresh. Use Sync to try again.'); }
+      if (action === 'APPROVE') refreshHouseholdDirectory(result.report?.user_id || demiseReview?.user_id);
     } catch (error) {
       if (await refreshReviewConflict(error, fetchAllSubmissions)) {
         setDemiseReview(null); setLoadError(error.message);
@@ -290,47 +327,79 @@ export default function UpdateRequestsReview() {
     }));
   };
 
-  const handleSaveDecisions = async () => {
-    if (!canReview || aidDecisionInFlight.current) return;
-    aidDecisionInFlight.current = true; setProcessing(true); setReviewError('');
+  const handleSaveDecisions = async (rejectOutdated = false) => {
+    if (aidDecisionInFlight.current || (rejectOutdated ? !outdatedReview : !canReview)) return;
+    startDecision(); setReviewError('');
     try {
-      const result = await submitProfileDecision(selectedRequest, approvedFields, editedData, fetch);
+      if (rejectOutdated && selectedWorkflow?.id) {
+        await discardRequestWorkflow(selectedWorkflow.id);
+        setOutdatedRequestId(selectedRequest._id);
+      }
+      const decisions = rejectOutdated
+        ? Object.fromEntries(profileReviewFields(selectedRequest).map(field => [field, false]))
+        : approvedFields;
+      const result = await submitProfileDecision(selectedRequest, decisions, rejectOutdated ? selectedRequest.newData : editedData, fetch);
+      setOutdatedRequestId(null);
       if (isQueuedResponse(result)) {
         setOfflineMetadata(previous => ({...previous,Updates:addQueuedWorkflow(previous.Updates,result,{resourceId:selectedRequest._id,route:`/user/process-update-request/${selectedRequest._id}`})}));
-        setDetailOpen(false); setSuccessMessage('Your decisions are saved on this desktop. Awaiting sync; approved changes have not been applied.');
-        await fetchAllSubmissions(); return;
+        setDetailOpen(false);
+        setSuccessMessage(rejectOutdated ? 'Rejection saved on this desktop. Sync it before asking the household to resubmit.' : 'Your decisions are saved on this desktop and are awaiting sync.');
+        return;
       }
-      setDetailOpen(false); setSuccessMessage('Request processed. Approved changes have been saved.');
-      await fetchAllSubmissions();
-      try {
-        if (loadFreshData) await loadFreshData();
-        else if (SyncData) await SyncData(true);
-      } catch { setLoadError('The request was saved, but household data could not refresh. Use Sync to try again.'); }
+      setDetailOpen(false);
+      applyConfirmedDecision('Updates', result, result.updateRequest, setUpdateRequests);
+      setSuccessMessage(result.updateRequest?.status === 'Rejected'
+        ? rejectOutdated ? 'Request rejected. Ask the household to submit the change again.' : 'Request rejected.'
+        : 'Request processed. Approved changes have been saved.');
+      if (Object.values(decisions).some(Boolean)) refreshHouseholdDirectory(result.user?._id || result.updateRequest?.user_id || selectedRequest.user_id);
     } catch (error) {
-      if (await refreshReviewConflict(error, fetchAllSubmissions)) {
-        setDetailOpen(false); setLoadError(error.message);
-      } else setReviewError(error.message || 'Could not connect. Please retry.');
+      if (error.offline) setOfflineMetadata(previous => ({ ...previous, Updates: error.offline }));
+      if (isOutdatedHouseholdReview(error)) {
+        setOutdatedRequestId(selectedRequest._id);
+      } else {
+        await refreshReviewConflict(error, () => fetchAllSubmissions({ background: true }));
+        setReviewError(error.message || 'Could not connect. Please retry.');
+      }
     }
     finally { aidDecisionInFlight.current = false; setProcessing(false); }
+  };
+
+  const clearSavedDecision = async () => {
+    if (aidDecisionInFlight.current || !selectedWorkflow?.id) return;
+    aidDecisionInFlight.current = true; setProcessing(true); setReviewError('');
+    try {
+      await discardRequestWorkflow(selectedWorkflow.id);
+      await fetchAllSubmissions();
+    } catch (error) {
+      setReviewError(error.message);
+    } finally {
+      aidDecisionInFlight.current = false; setProcessing(false);
+    }
+  };
+
+  const requestAction = request => {
+    const workflow = recordWorkflow(request, offlineMetadata[selectedModule], selectedPrefix);
+    if (needsWorkflowReview(workflow) || (request.status === 'Pending' && request._id === outdatedRequestId)) return 'Resolve';
+    return canReviewRequest(request) && !workflow ? 'Review' : 'View';
   };
 
   // Both review screens use the same payload and server-error handling.
   const processAidDecision = async status => {
     if (aidDecisionInFlight.current || !canReview) return;
-    aidDecisionInFlight.current = true; setProcessing(true); setAidDecisionError('');
+    startDecision(); setAidDecisionError('');
     try {
       const result = await submitAidDecision(selectedRequest, status, rejectionReasonInput);
       if (isQueuedResponse(result)) {
         setOfflineMetadata(previous => ({...previous,Assistance:addQueuedWorkflow(previous.Assistance,result,{resourceId:selectedRequest._id,route:`/marriage-aid/process/${selectedRequest._id}`})}));
         setAidApproveDialogOpen(false); setAidRejectDialogOpen(false); setDetailOpen(false);
         setSuccessMessage('Marriage assistance decision saved on this desktop. Awaiting sync; the application status has not changed.');
-        await fetchAllSubmissions(); return;
+        return;
       }
+      applyConfirmedDecision('Assistance', result, result.aidRequest, setMarriageAidRequests);
       setAidApproveDialogOpen(false); setAidRejectDialogOpen(false); setDetailOpen(false); setSuccessMessage('Marriage assistance request processed.');
-      await fetchAllSubmissions();
     } catch (error) {
       if (await refreshReviewConflict(error, fetchAllSubmissions)) {
-        setAidApproveDialogOpen(false); setAidRejectDialogOpen(false); setDetailOpen(false); setLoadError(error.message);
+        setAidApproveDialogOpen(false); setAidRejectDialogOpen(false); setReviewError(error.message);
       } else setAidDecisionError(error.message);
     } finally {
       aidDecisionInFlight.current = false; setProcessing(false);
@@ -766,6 +835,7 @@ export default function UpdateRequestsReview() {
   };
 
   const currentTabList = activeTab === 'MARRIAGE_AID' ? aidIndex : updateIndex[activeTab];
+  const currentTabIds = useMemo(() => new Set(currentTabList.map(item => String(item.request._id))), [currentTabList]);
   const filteredRequests = useMemo(() => filterReviewIndex(currentTabList,search,statusFilter), [currentTabList,search,statusFilter]);
   const filteredDemise = useMemo(() => filterReviewIndex(demiseIndex,search,statusFilter), [demiseIndex,search,statusFilter]);
   const pagination = paginateItems(filteredRequests,page,pageSize);
@@ -780,10 +850,11 @@ export default function UpdateRequestsReview() {
 
   return (
     <div className="app-page space-y-6">
-    <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5"><div className="space-y-2"><h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Layers className="h-5 w-5" /></span>Requests & verification</h1><p className="max-w-2xl text-sm text-muted-foreground">Review household changes and service applications, one request at a time.</p></div><Button variant="outline" onClick={fetchAllSubmissions} disabled={loading || processing}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</Button></header>
+    <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5"><div className="space-y-2"><h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Layers className="h-5 w-5" /></span>Requests & verification</h1><p className="max-w-2xl text-sm text-muted-foreground">Review household changes and service applications, one request at a time.</p></div><Button variant="outline" onClick={() => fetchAllSubmissions()} disabled={loading || refreshing || processing}><RefreshCw className={`mr-2 h-4 w-4 ${loading || refreshing ? 'animate-spin' : ''}`} />Refresh</Button></header>
     {loadError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><p>{loadError}</p><Button variant="outline" size="sm" onClick={fetchAllSubmissions}>Retry</Button></div>}
+    {householdRefreshWarning && <p role="status" className="text-sm text-muted-foreground">{householdRefreshWarning}</p>}
     {historyWarning && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-muted-foreground">{historyWarning}</p>}
-    <OfflineWorkflowNotice metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} />
+    <OfflineWorkflowNotice metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} recordIds={currentTabIds} />
     {activeTab === 'DEATH_CERTIFICATE' && <OfflineWorkflowNotice metadata={offlineMetadata.Demise} prefix="/demise-report/" />}
     {successMessage && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm"><p>{successMessage}</p><Button variant="ghost" size="sm" aria-label="Dismiss confirmation" onClick={() => setSuccessMessage('')}><X className="h-4 w-4" /></Button></div>}
     <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 xl:grid-cols-4" aria-label="Request categories">{tabs.map(([key,label,count,Icon]) => <button type="button" key={key} disabled={processing} aria-pressed={activeTab === key} onClick={() => handleTabChange(key)} className={`flex min-h-14 items-center gap-2 rounded-xl border p-2.5 text-left sm:p-4 transition-colors ${activeTab === key ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted/40'}`}>{React.createElement(Icon,{className:'h-5 w-5 shrink-0 text-primary'})}<span className="min-w-0 flex-1 text-sm font-medium">{label}</span><span className="rounded-full bg-muted px-2 py-1 text-xs tabular-nums">{count}</span></button>)}</div>
@@ -791,10 +862,39 @@ export default function UpdateRequestsReview() {
       value={search} onChange={value => { setSearch(value); setPage(1); setDemisePage(1); }} /><select aria-label="Request status" value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setPage(1); setDemisePage(1); }} className="directory-select">{['ALL','Pending','Approved','Partially Approved','Rejected','Processed'].map(status => <option key={status} value={status}>{status === 'ALL' ? 'All statuses' : status}</option>)}</select>{search || statusFilter !== 'ALL' ? <Button variant="ghost" onClick={() => { setSearch(''); setStatusFilter('ALL'); setPage(1); setDemisePage(1); }}>Clear filters</Button> : null}</div>
       {loading ? <div role="status" className="flex items-center justify-center gap-3 border-t py-16 text-sm text-muted-foreground"><RefreshCw className="h-5 w-5 animate-spin" />Loading requests…</div> : <>
         {activeTab === 'DEATH_CERTIFICATE' && <section className="border-t" aria-label="Demise reports"><div className="flex items-center justify-between gap-3 px-5 py-4"><h2 className="text-sm font-semibold">Reported demises</h2><Badge variant="outline">{demisePagination.totalItems}</Badge></div>{demisePagination.totalItems ? <div className="review-table-wrap"><table className="review-table" role="table" aria-label="Demise reports"><thead role="rowgroup" className="border-y bg-muted/40 text-xs text-muted-foreground"><tr role="row"><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Deceased member</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Household</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Date of death</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Status</th><th role="columnheader" scope="col" className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody role="rowgroup" className="divide-y">{demisePagination.items.map(report => <tr role="row" key={report._id} className="hover:bg-primary/5"><td role="cell" data-primary="" className="px-5 py-4 font-semibold">{report.deceasedName}<p className="mt-1 text-xs font-normal text-muted-foreground">{report.relationToOwner}</p></td><td role="cell" data-field="Household" className="px-5 py-4">{report.houseOwnerName}<p className="mt-1 text-xs text-muted-foreground">Door {report.doorNumber || '—'}</p></td><td role="cell" data-field="Date of death" className="px-5 py-4 text-muted-foreground">{dateLabel(report.dateOfDeath)}</td><td role="cell" data-field="Status" className="px-5 py-4"><Badge variant="outline">{report.status}</Badge><OfflineWorkflowBadge record={report} metadata={offlineMetadata.Demise} prefix="/demise-report/" /></td><td role="cell" data-actions="" className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => { setDemiseReview(report); setDemiseRejectionReason(''); setReviewError(''); }}>Review</Button></td></tr>)}</tbody></table></div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No matching demise reports.</p>}<RequestPagination pagination={demisePagination} disabled={processing} onPageChange={setDemisePage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
-        {(activeTab !== 'DEATH_CERTIFICATE' || currentTabList.length > 0) && <section className="border-t" aria-label="Submitted requests">{activeTab === 'DEATH_CERTIFICATE' && <h2 className="px-5 py-4 text-sm font-semibold">Certificate update requests</h2>}{pagination.totalItems ? <div className="review-table-wrap"><table className="review-table" role="table" aria-label="Submitted requests"><thead role="rowgroup" className="border-b bg-muted/40 text-xs text-muted-foreground"><tr role="row"><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Household / applicant</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Door number</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Submitted</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Status</th><th role="columnheader" scope="col" className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody role="rowgroup" className="divide-y">{pagination.items.map(request => <tr role="row" key={request._id} className="hover:bg-primary/5"><td role="cell" data-primary="" className="max-w-72 px-5 py-4"><p className="break-words font-semibold">{activeTab === 'MARRIAGE_AID' ? request.memberName : request.houseOwnerName || 'Household member'}</p><p className="mt-1 text-xs text-muted-foreground">{activeTab === 'MARRIAGE_AID' ? `Groom: ${request.spouseName || '—'}` : typeof request.mohalla_id === 'object' ? request.mohalla_id?.mohallaName : ''}</p></td><td role="cell" data-field="Door number" className="px-5 py-4">{request.doorNumber || '—'}</td><td role="cell" data-field="Submitted" className="px-5 py-4 text-muted-foreground">{dateLabel(request.createdAt)}</td><td role="cell" data-field="Status" className="px-5 py-4"><Badge variant="outline">{request.status || 'Pending'}</Badge><OfflineWorkflowBadge record={request} metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} /></td><td role="cell" data-actions="" className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => selectRequest(request)}>{canReviewRequest(request) && canChangeWorkflowRecord(request,offlineMetadata[selectedModule],selectedPrefix) ? 'Review' : 'View'}</Button></td></tr>)}</tbody></table></div> : <div className="space-y-2 px-5 py-12 text-center"><CheckCircle className="mx-auto mb-3 h-8 w-8 text-primary/50" /><h2 className="text-base font-semibold">{search || statusFilter !== 'ALL' ? 'No matching requests' : 'You’re all caught up'}</h2><p className="text-sm text-muted-foreground">{search || statusFilter !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'New household submissions will appear here.'}</p></div>}<RequestPagination pagination={pagination} disabled={processing} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
+        {(activeTab !== 'DEATH_CERTIFICATE' || currentTabList.length > 0) && <section className="border-t" aria-label="Submitted requests">{activeTab === 'DEATH_CERTIFICATE' && <h2 className="px-5 py-4 text-sm font-semibold">Certificate update requests</h2>}{pagination.totalItems ? <div className="review-table-wrap"><table className="review-table" role="table" aria-label="Submitted requests"><thead role="rowgroup" className="border-b bg-muted/40 text-xs text-muted-foreground"><tr role="row"><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Household / applicant</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Door number</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Submitted</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Status</th><th role="columnheader" scope="col" className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody role="rowgroup" className="divide-y">{pagination.items.map(request => <tr role="row" key={request._id} className="hover:bg-primary/5"><td role="cell" data-primary="" className="max-w-72 px-5 py-4"><p className="break-words font-semibold">{activeTab === 'MARRIAGE_AID' ? request.memberName : request.houseOwnerName || 'Household member'}</p><p className="mt-1 text-xs text-muted-foreground">{activeTab === 'MARRIAGE_AID' ? `Groom: ${request.spouseName || '—'}` : typeof request.mohalla_id === 'object' ? request.mohalla_id?.mohallaName : ''}</p></td><td role="cell" data-field="Door number" className="px-5 py-4">{request.doorNumber || '—'}</td><td role="cell" data-field="Submitted" className="px-5 py-4 text-muted-foreground">{dateLabel(request.createdAt)}</td><td role="cell" data-field="Status" className="px-5 py-4"><Badge variant="outline">{request.status || 'Pending'}</Badge><OfflineWorkflowBadge record={request} metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} /></td><td role="cell" data-actions="" className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => selectRequest(request)}>{requestAction(request)}</Button></td></tr>)}</tbody></table></div> : <div className="space-y-2 px-5 py-12 text-center"><CheckCircle className="mx-auto mb-3 h-8 w-8 text-primary/50" /><h2 className="text-base font-semibold">{search || statusFilter !== 'ALL' ? 'No matching requests' : 'You’re all caught up'}</h2><p className="text-sm text-muted-foreground">{search || statusFilter !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'New household submissions will appear here.'}</p></div>}<RequestPagination pagination={pagination} disabled={processing} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
       </>}
     </Card>
-    <Dialog open={detailOpen && !!selectedRequest} onOpenChange={open => { if (!processing) setDetailOpen(open); }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"><DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6"><DialogTitle>{tabs.find(item => item[0] === activeTab)?.[1] || 'Review request'}</DialogTitle><DialogDescription>{canReview ? 'Review the requested changes before applying your decision.' : 'View reviewed details and documents.'}</DialogDescription></DialogHeader><div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-6">
+    <Dialog open={detailOpen && !!selectedRequest} onOpenChange={open => { if (!processing) setDetailOpen(open); }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"><DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6"><DialogTitle>{tabs.find(item => item[0] === activeTab)?.[1] || 'Review request'}</DialogTitle><DialogDescription>{resolveReview ? 'Review the issue with this request and choose how to proceed.' : canReview ? 'Review the requested changes before applying your decision.' : 'View submitted details and documents.'}</DialogDescription></DialogHeader><div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-6">
+      {resolveReview && (
+        <section aria-labelledby="request-resolution-title" className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+          <h2 id="request-resolution-title" className="text-sm font-semibold">{outdatedReview ? 'Household details have changed' : 'Saved decision needs attention'}</h2>
+          <p className="text-sm text-muted-foreground">{outdatedReview
+            ? 'The household record changed after this request was submitted. Reject the outdated request and ask the household to send a new one.'
+            : selectedWorkflow?.message || 'Check the current request and clear the saved decision before continuing.'}</p>
+          {(outdatedReview || selectedWorkflow?.id) && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button size="sm" variant="outline" disabled={processing}>{outdatedReview ? 'Reject outdated request' : 'Clear saved decision'}</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{outdatedReview ? 'Reject this outdated request?' : 'Clear the saved decision?'}</AlertDialogTitle>
+                  <AlertDialogDescription>{outdatedReview
+                    ? 'This closes the request as rejected and keeps the current household details. Ask the household to send a new request.'
+                    : 'This removes the decision saved on this desktop. You can review the request again if it is still pending.'}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => outdatedReview ? handleSaveDecisions(true) : clearSavedDecision()}>
+                    {outdatedReview ? 'Reject request' : 'Clear decision'}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
+        </section>
+      )}
       {detailOpen && selectedRequest && <>
               {/* IF ACTIVE TAB IS MARRIAGE FINANCIAL AID */}
               {activeTab === "MARRIAGE_AID" ? (
@@ -1030,9 +1130,9 @@ export default function UpdateRequestsReview() {
     </div>
     <DialogFooter className="shrink-0 flex-wrap border-t bg-muted/20 p-4 sm:px-6">
       {reviewError && <p role="alert" className="w-full text-sm text-destructive">{reviewError}</p>}
-      {activeTab !== 'MARRIAGE_AID' && <p className="mr-auto self-center text-xs text-muted-foreground">{canReview ? <>{Object.values(approvedFields).filter(Boolean).length} approved · {Object.values(approvedFields).filter(value => value === false).length} rejected</> : <>{selectedRequest?.status} · Read only{selectedRequest?.processedAt ? ` · Reviewed ${dateLabel(selectedRequest.processedAt)}` : ''}</>}</p>}
+      {activeTab !== 'MARRIAGE_AID' && <p className="mr-auto self-center text-xs text-muted-foreground">{canReview ? <>{Object.values(approvedFields).filter(Boolean).length} approved · {Object.values(approvedFields).filter(value => value === false).length} rejected</> : <>{selectedRequest?.status}{!resolveReview && ' · Read only'}{selectedRequest?.processedAt ? ` · Reviewed ${dateLabel(selectedRequest.processedAt)}` : ''}</>}</p>}
       <Button variant="outline" disabled={processing} onClick={() => setDetailOpen(false)}>Close</Button>
-      {activeTab !== 'MARRIAGE_AID' && canReview && <Button disabled={processing || !Object.keys(approvedFields).length} onClick={handleSaveDecisions}>{processing ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Apply decisions</Button>}
+      {activeTab !== 'MARRIAGE_AID' && canReview && <Button disabled={processing || !Object.keys(approvedFields).length} onClick={() => handleSaveDecisions()}>{processing ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Apply decisions</Button>}
     </DialogFooter></DialogContent></Dialog>
     <Dialog open={!!demiseReview} onOpenChange={open => { if (!open && !processing) setDemiseReview(null); }}><DialogContent className="sm:max-w-2xl"><DialogHeader><DialogTitle>Review demise report</DialogTitle><DialogDescription>Household notification and supporting certificate.</DialogDescription><OfflineWorkflowBadge record={demiseReview} metadata={offlineMetadata.Demise} prefix="/demise-report/" /></DialogHeader>{demiseReview && <div className="space-y-5"><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">{[['Deceased member',demiseReview.deceasedName],['Household',demiseReview.houseOwnerName],['Door number',demiseReview.doorNumber],['Date of death',dateLabel(demiseReview.dateOfDeath)],['Relation',demiseReview.relationToOwner],['Status',demiseReview.status]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value || 'Not provided'}</dd></div>)}</dl>{demiseReview.causeOrNotes && <div className="rounded-xl border bg-muted/20 p-4"><h3 className="mb-2 text-xs text-muted-foreground">Notes</h3><p className="whitespace-pre-wrap break-words text-sm">{demiseReview.causeOrNotes}</p></div>}{demiseReview.deathCertificateDoc ? <Button variant="outline" onClick={() => openImageModal(demiseReview.deathCertificateDoc,'Death certificate')}><Eye className="mr-2 h-4 w-4" />View certificate</Button> : <p className="text-sm text-muted-foreground">No optional certificate attached.</p>}{demiseReview.status === 'Pending' && canChangeWorkflowRecord(demiseReview,offlineMetadata.Demise,'/demise-report/') && <div className="space-y-2"><label htmlFor="demise-rejection-note" className="text-sm font-medium">Rejection note <span className="font-normal text-muted-foreground">(optional)</span></label><textarea id="demise-rejection-note" value={demiseRejectionReason} onChange={event => setDemiseRejectionReason(event.target.value)} maxLength={2000} disabled={processing} placeholder="Explain any correction the household needs to make" className="min-h-20 w-full rounded-lg border bg-background p-3 text-sm" /><p className="text-xs text-muted-foreground">Sent to the household if you reject this report. {demiseRejectionReason.length}/2,000</p></div>}{reviewError && <p role="alert" className="text-sm text-destructive">{reviewError}</p>}</div>}<DialogFooter><Button variant="outline" disabled={processing} onClick={() => setDemiseReview(null)}>Close</Button>{demiseReview?.status === 'Pending' && canChangeWorkflowRecord(demiseReview,offlineMetadata.Demise,'/demise-report/') && <><Button variant="outline" disabled={processing} onClick={() => handleProcessDemiseReport(demiseReview._id,'REJECT')}>Reject</Button><Button disabled={processing} onClick={() => handleProcessDemiseReport(demiseReview._id,'APPROVE')}>{processing && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}Approve report</Button></>}</DialogFooter></DialogContent></Dialog>
 

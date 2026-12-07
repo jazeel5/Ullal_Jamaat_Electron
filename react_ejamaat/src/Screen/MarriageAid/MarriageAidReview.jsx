@@ -12,7 +12,7 @@ import { addQueuedWorkflow, canChangeWorkflowRecord, isQueuedResponse, workflowE
 import DocumentPreviewDialog from '../../components/DocumentPreviewDialog';
 import { fetchMarriageAidRequests, formatAidMoney, submitAidDecision } from '../../lib/marriageAidReview';
 import { matchesRequestSearch, paginateItems } from '../../lib/requestPagination';
-import { refreshReviewConflict } from '../../lib/requestLifecycle';
+import { applyReviewRecord, refreshReviewConflict } from '../../lib/requestLifecycle';
 
 const dateLabel = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleDateString('en-IN', {day:'numeric',month:'short',year:'numeric'}) : 'Not recorded';
 
@@ -24,6 +24,7 @@ export default function MarriageAidReview() {
   const canReview = selectedRequest?.status === 'Pending' && canChangeWorkflowRecord(selectedRequest,offlineMetadata,'/marriage-aid/');
   const [detailOpen, setDetailOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -36,9 +37,10 @@ export default function MarriageAidReview() {
   const [preview, setPreview] = useState(null);
   const fetchRevision = useRef(0);
   const inFlight = useRef(false);
-  const fetchRequests = useCallback(async () => {
+  const fetchRequests = useCallback(async ({ background = false } = {}) => {
     const revision = ++fetchRevision.current;
-    setLoading(true); setLoadError('');
+    if (!background) setRefreshing(true);
+    setLoadError('');
     try {
       let metadata;
       const items = await fetchMarriageAidRequests(undefined,value => { metadata = value; });
@@ -50,12 +52,17 @@ export default function MarriageAidReview() {
     } catch (error) {
       if (fetchRevision.current === revision) setLoadError(error.message);
     } finally {
-      if (fetchRevision.current === revision) setLoading(false);
+      if (fetchRevision.current === revision) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
   useEffect(() => {
     const revision = fetchRevision;
-    const onSyncChange = () => { setSyncMessage(''); fetchRequests(); };
+    const onSyncChange = event => {
+      if (!inFlight.current && !event.detail?.syncing) fetchRequests({ background: true });
+    };
     fetchRequests();
     window.addEventListener(workflowEvent,onSyncChange);
     return () => { revision.current++; window.removeEventListener(workflowEvent,onSyncChange); };
@@ -66,6 +73,8 @@ export default function MarriageAidReview() {
   const openDecision = status => { if (!canReview) return; setDialog(status); setDecisionError(''); setRejectionReason(''); };
   const processDecision = async () => {
     if (inFlight.current || !canReview) return;
+    fetchRevision.current++;
+    setRefreshing(false);
     inFlight.current = true; setProcessing(true); setDecisionError('');
     try {
       const result = await submitAidDecision(selectedRequest, dialog, rejectionReason);
@@ -73,10 +82,14 @@ export default function MarriageAidReview() {
       if (isQueuedResponse(result)) {
         setOfflineMetadata(previous => addQueuedWorkflow(previous,result,{resourceId:selectedRequest._id,route:`/marriage-aid/process/${selectedRequest._id}`}));
         setSyncMessage('Decision saved on this desktop. Awaiting sync; the application status has not changed.');
-      } else setSyncMessage('Marriage assistance decision confirmed by the server.');
-      await fetchRequests();
+      } else {
+        if (result.offline) setOfflineMetadata(result.offline);
+        if (result.aidRequest?._id) setRequests(previous => applyReviewRecord(previous, result.aidRequest));
+        else fetchRequests({ background: true });
+        setSyncMessage('Marriage assistance decision confirmed by the server.');
+      }
     } catch (error) {
-      if (await refreshReviewConflict(error, fetchRequests)) {
+      if (await refreshReviewConflict(error, () => fetchRequests({ background: true }))) {
         setDialog(null); setDetailOpen(false); setLoadError(error.message);
       } else setDecisionError(error.message);
     }
@@ -86,7 +99,7 @@ export default function MarriageAidReview() {
   return <div className="app-page space-y-6">
     <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5">
       <div className="space-y-2"><h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Heart className="h-5 w-5" /></span>Marriage financial aid</h1><p className="max-w-2xl text-sm text-muted-foreground">Review household applications and supporting documents. Assistance is fixed at ₹12,000.</p></div>
-      <Button variant="outline" onClick={fetchRequests} disabled={loading || processing}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</Button>
+      <Button variant="outline" onClick={() => fetchRequests()} disabled={loading || refreshing || processing}><RefreshCw className={`mr-2 h-4 w-4 ${loading || refreshing ? 'animate-spin' : ''}`} />Refresh</Button>
     </header>
     <OfflineWorkflowNotice metadata={offlineMetadata} prefix="/marriage-aid/">{syncMessage && <p>{syncMessage}</p>}</OfflineWorkflowNotice>
     <Card className="review-inbox gap-0 overflow-hidden py-0">

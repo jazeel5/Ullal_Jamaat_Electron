@@ -69,6 +69,7 @@ const Store = ElectronStore.default || ElectronStore;
 const store = new Store(); // ✅ Safe way
 const { createRequestOfflineStore } = require('./server/requestOfflineStore');
 const { createRequestOfflineService } = require('./server/requestOfflineService');
+const { patchReviewedHouseholdCache } = require('./server/reviewedHouseholdCache');
 const requestOfflineStore = createRequestOfflineStore({ directory: path.join(app.getPath('userData'), 'request-workflows') });
 const requestWorkflows = createRequestOfflineService({
   baseUrl: requestApiBaseUrl,
@@ -371,6 +372,33 @@ const validFileNames = [
   "mohallaDetail",
   "Population",
 ];
+const cacheWrites = new Map();
+function writeDirectoryCache(filename, write) {
+  const previous = cacheWrites.get(filename) || Promise.resolve();
+  const operation = previous.catch(() => {}).then(write);
+  cacheWrites.set(filename, operation);
+  return operation.finally(() => {
+    if (cacheWrites.get(filename) === operation) cacheWrites.delete(filename);
+  });
+}
+
+ipcMain.handle('refresh-reviewed-household', async (event, householdId) => {
+  const token = store.get('token');
+  if (!workflowSender(event) || !token || typeof householdId !== 'string' || !mongoose.isValidObjectId(householdId)) {
+    throw new Error('A valid signed-in household review is required.');
+  }
+  const objectId = new mongoose.Types.ObjectId(householdId);
+  const [family, population] = await Promise.all([fetchAllFamily(objectId), fetchAllMember(objectId)]);
+  if (!family.success || !population.success || !family.allFamily?.length || store.get('token') !== token) {
+    throw new Error('The reviewed household could not be refreshed.');
+  }
+  const changes = [['familyDetail', family.allFamily], ['Population', population.allpopulation]];
+  const saved = await Promise.allSettled(changes.map(([name, rows]) => {
+    const filename = path.join(app.getPath('userData'), `${name}.json`);
+    return writeDirectoryCache(filename, () => patchReviewedHouseholdCache({ filename, householdId, rows }));
+  }));
+  return { family: family.allFamily, population: population.allpopulation, cached: saved.every(result => result.status === 'fulfilled') };
+});
 
 function showNotification(title, body) {
   new Notification({ title, body }).show();
@@ -464,7 +492,7 @@ ipcMain.handle("save-json", async (event, { fileName, data }) => {
     // const filePath = path.join(app.getPath("desktop"), `${fileName}.json`);
     const filePath = path.join(app.getPath("userData"), `${fileName}.json`);
 
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
+    await writeDirectoryCache(filePath, () => fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8"));
     return filePath; // Return the file path to the renderer
   } catch (err) {
     console.error("Error saving JSON:", err);

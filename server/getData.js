@@ -139,13 +139,14 @@ const fetchKariyas = async () => {
 
 
 
-const fetchAllFamily = async () => {
+const fetchAllFamily = async (householdId) => {
   try {
     const db = mongoose.connection.db;
     const collection = db.collection("users");
 
     const allFamily = await collection
       .aggregate([
+        ...(householdId ? [{ $match: { _id: householdId } }] : []),
         {
           // ✅ First, we DON'T convert _id yet - we need it as ObjectId for $lookup
           $unwind: { 
@@ -1513,12 +1514,13 @@ const fetchMohalla = async () => {
   }
 };
 
-const fetchAllMember = async () => {
+const fetchAllMember = async (householdId) => {
   try {
     // Use aggregation to join collections and fetch specific fields
     const allpopulation = await mongoose.connection.db
       .collection("users")
       .aggregate([
+        ...(householdId ? [{ $match: { _id: householdId } }] : []),
         {
           $lookup: {
             from: "mohallas", // The collection to join with

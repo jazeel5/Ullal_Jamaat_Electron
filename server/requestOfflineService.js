@@ -1,9 +1,9 @@
 const { createHash, randomUUID } = require('node:crypto');
 
 const decisions = [
-  [/^\/user\/process-update-request\/([a-f\d]{24})$/i, '/user/update-requests', 'requests'],
-  [/^\/marriage-aid\/process\/([a-f\d]{24})$/i, '/marriage-aid/all-requests', 'requests'],
-  [/^\/demise-report\/process\/([a-f\d]{24})$/i, '/demise-report/all', 'reports'],
+  [/^\/user\/process-update-request\/([a-f\d]{24})$/i, '/user/update-requests', 'requests', 'updateRequest'],
+  [/^\/marriage-aid\/process\/([a-f\d]{24})$/i, '/marriage-aid/all-requests', 'requests', 'aidRequest'],
+  [/^\/demise-report\/process\/([a-f\d]{24})$/i, '/demise-report/all', 'reports', 'report'],
 ];
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
 const errorResult = (status, message, code) => ({ status, data: { success: false, message, ...(code ? { code } : {}) } });
@@ -19,7 +19,8 @@ function relativeRoute(input, baseUrl) {
   if (url.origin !== base.origin || url.username || url.password || url.hash || !url.pathname.startsWith(`${base.pathname.replace(/\/$/,'')}/`)) throw new Error('Unexpected API destination.');
   return `${url.pathname.slice(base.pathname.replace(/\/$/,'').length)}${url.search}`;
 }
-const metaEntry = entry => ({ id:entry.id,route:entry.route,resourceId:entry.route.split('/').at(-1),status:entry.status,message:entry.error || '',createdAt:entry.createdAt });
+const metaEntry = entry => ({ id:entry.id,route:entry.route,resourceId:entry.route.split('/').at(-1),status:entry.status,message:entry.error || '',createdAt:entry.createdAt,...(entry.errorCode ? {code:entry.errorCode} : {}) });
+const reviewErrorCode = data => data?.code === 'HOUSEHOLD_REVIEW_OUTDATED' ? {errorCode:data.code} : {};
 
 function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSession, saveVerifiedSession, fetchImpl = globalThis.fetch, notify = () => {}, timeoutMs = 8000, writeTimeoutMs = 60000, uuid = randomUUID } = {}) {
   let online = null, syncing = false, syncPromise, lastError = '', sessionPromise;
@@ -135,16 +136,25 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
       }
       if(intent) {
         if(response.status>=200 && response.status<300 && response.data?.success===true) {
-          await store.remove(active.scope,intent.id);
-          try {await listRecord(active,definition,route.split('/').at(-1),false);}catch{}
+          const [, inbox, list, resultKey] = definition;
+          const record = response.data[resultKey];
+          if (record?.status && record.status !== 'Pending' && String(record._id) === route.split('/').at(-1)) {
+            await store.completeDecision(active.scope, intent.id, inbox, list, record);
+          } else {
+            await store.remove(active.scope,intent.id);
+            try {await listRecord(active,definition,route.split('/').at(-1),false);}catch{}
+          }
         } else if(response.status>=500) {
           await changed();
           return {status:202,data:{success:true,message:'The server has not confirmed this decision. It is saved for retry.',offline:{source:'queue',pending:metaEntry(intent)}}};
-        } else await store.update(active.scope,intent.id,{status:[404,409].includes(response.status)?'conflict':'failed',error:response.data?.message || 'This decision needs review.'});
+        } else await store.update(active.scope,intent.id,{status:[404,409].includes(response.status)?'conflict':'failed',error:response.data?.message || 'This decision needs review.',...reviewErrorCode(response.data)});
         await changed();
       }
       if(method==='GET' && response.status===200 && response.data?.success===true) {
-        try{await store.cacheSet(active.scope,route,response.data);}catch(error){if(error.code!=='OFFLINE_ROUTE_UNSUPPORTED') lastError='Live data loaded, but it could not be saved offline. Check available disk space.';}
+        try {
+          const saved = await store.cacheSet(active.scope,route,response.data);
+          response.data = saved.payload;
+        } catch(error){if(error.code!=='OFFLINE_ROUTE_UNSUPPORTED') lastError='Live data loaded, but it could not be saved offline. Check available disk space.';}
       }
       if(response.data && typeof response.data==='object') response.data.offline=await metadata(active,'network');
       return response;
@@ -186,7 +196,7 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
         if(!await stillCurrent(active)) break;
         if(response.status>=200 && response.status<300 && response.data?.success===true) await store.remove(active.scope,entry.id);
         else if([401,403].includes(response.status)) {lastError='Sign in again to synchronize saved changes.';await store.clearCache(active.scope);break;}
-        else if(response.status===409 || response.status===404) await store.update(active.scope,entry.id,{status:'conflict',error:response.data?.message || 'This request changed on the server. Review it again.'});
+        else if(response.status===409 || response.status===404) await store.update(active.scope,entry.id,{status:'conflict',error:response.data?.message || 'This request changed on the server. Review it again.',...reviewErrorCode(response.data)});
         else if(response.status>=500) {lastError='The server could not apply the change. It remains queued for retry.';break;}
         else await store.update(active.scope,entry.id,{status:'failed',error:response.data?.message || 'This saved change needs review.'});
       }

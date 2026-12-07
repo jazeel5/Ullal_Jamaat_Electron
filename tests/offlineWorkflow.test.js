@@ -24,6 +24,7 @@ test('queued responses and cache responses remain distinct from server confirmat
   const pending=addQueuedWorkflow(null,{success:true,offline:{source:'queue',pending:{id:'queue',route:'/marriage-aid/process/request',resourceId:'request',state:'queued'}}});
   assert.equal(pending.pending.length,1);
   assert.equal(addQueuedWorkflow(pending,{offline:{source:'queue',pending:{...pending.pending[0]}}}).pending.length,1);
+  assert.equal(addQueuedWorkflow(response.offline,{offline:{source:'queue',pending:pending.pending}}).source,'cache');
   assert.match(workflowCacheLabel(response.offline),/Showing saved data/);
   assert.doesNotMatch(workflowCacheLabel(response.offline),/Invalid Date/);
 });
@@ -35,4 +36,21 @@ test('failed replay keeps records blocked and queue metadata does not expose unr
   assert.equal(workflowTasks(meta,'/announcement/').length,1);
   assert.equal(workflowTasks(meta,'/marriage-aid/').length,0);
   assert.equal(recordWorkflow({_id:'record'},{pending:[{resourceId:'record',state:'complete'}]}),null);
+});
+
+test('new and previously saved outdated decisions are recognized and scoped to their request tab', async () => {
+  const { recordWorkflow, workflowTasks, needsWorkflowReview } = await helpers();
+  const route = '/user/process-update-request/';
+  const pending = [
+    { route: route + 'marriage', status: 'conflict', code: 'HOUSEHOLD_REVIEW_OUTDATED' },
+    { route: route + 'legacy', status: 'conflict', message: 'This request is based on an older household record.' },
+    { route: route + 'profile', status: 'queued' },
+  ];
+  const tasks = workflowTasks({ pending }, '/user/', new Set(['marriage', 'legacy']));
+  assert.equal(tasks.length, 2);
+  assert.ok(tasks.every(needsWorkflowReview));
+  for (const _id of ['marriage', 'legacy']) {
+    assert.equal(recordWorkflow({ _id }, { pending }).label, 'Outdated request');
+  }
+  assert.equal(recordWorkflow({ _id: 'profile' }, { pending }).label, 'Awaiting sync');
 });

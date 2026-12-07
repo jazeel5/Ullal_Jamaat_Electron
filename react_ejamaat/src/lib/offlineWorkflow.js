@@ -8,15 +8,21 @@ export function workflowMetadata(data, response) {
 
 export const isQueuedResponse = data => data?.offline?.source === 'queue';
 
-export function workflowTasks(metadata, routePrefix = '') {
+export function workflowTasks(metadata, routePrefix = '', recordIds) {
   const pending = metadata?.pending;
   const items = Array.isArray(pending) ? pending : pending && typeof pending === 'object' ? [pending] : [];
   return items.filter(item => item && typeof item === 'object' &&
     pendingStates.has(item.state || item.status || 'queued') &&
+    (!recordIds || recordIds.has(resourceId(item))) &&
     (!routePrefix || !item.route || item.route.replace(/^\/?api\//, '/').startsWith(routePrefix)));
 }
 
 const resourceId = item => String(item.resourceId || item.entityId || item.targetId || (item.route && /\/(?:process|update|delete|process-update-request)\/([^/?]+)(?:\?|$)/.exec(item.route)?.[1]) || '');
+
+export const needsWorkflowReview = task => attentionStates.has(task?.state || task?.status);
+
+export const isOutdatedHouseholdReview = task => task?.code === 'HOUSEHOLD_REVIEW_OUTDATED' ||
+  /based on an older household record/i.test(task?.message || '');
 
 export function recordWorkflow(record, metadata, routePrefix = '') {
   const own = record?._offline;
@@ -24,7 +30,8 @@ export function recordWorkflow(record, metadata, routePrefix = '') {
   const value = task || (own && typeof own === 'object' ? own : null);
   if (!value || !pendingStates.has(value.state || value.status || 'queued')) return null;
   const state = value.state || value.status || 'queued';
-  return { ...value, state, label: attentionStates.has(state) ? 'Sync needs attention' : 'Awaiting sync' };
+  const label = isOutdatedHouseholdReview(value) ? 'Outdated request' : needsWorkflowReview(value) ? 'Sync needs attention' : 'Awaiting sync';
+  return { ...value, state, label };
 }
 
 export const canChangeWorkflowRecord = (record, metadata, prefix) => !recordWorkflow(record, metadata, prefix);
@@ -34,8 +41,10 @@ export function addQueuedWorkflow(metadata, result, fallback) {
   const queued = workflowTasks(result.offline);
   const items = queued.length ? queued : [{ ...fallback, state: 'queued' }];
   const previous = workflowTasks(metadata);
-  const replace = new Set(items.map(item => item.id || `${item.route || ''}|${resourceId(item)}`));
-  return { ...metadata, ...result.offline, pending: [...previous.filter(item => !replace.has(item.id || `${item.route || ''}|${resourceId(item)}`)), ...items] };
+  const routeKey = item => `${item.route || ''}|${resourceId(item)}`;
+  const routes = new Set(items.map(routeKey));
+  const ids = new Set(items.map(item => item.id).filter(Boolean));
+  return { ...result.offline, ...metadata, pending: [...previous.filter(item => !ids.has(item.id) && !routes.has(routeKey(item))), ...items] };
 }
 
 export function workflowCacheLabel(metadata) {

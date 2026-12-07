@@ -1,6 +1,24 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const {patchReviewedHouseholdCache}=require('../server/reviewedHouseholdCache');
 const helpers=()=>import('../react_ejamaat/src/lib/startupRefresh.js');
+
+test('a reviewed household replaces only its own cached directory rows', async t => {
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'ullal-reviewed-household-'));
+ t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ const filename=path.join(directory,'Population.json');
+ const neighbor={_id:'other',member:{fullName:'Other member'}};
+ await fs.writeFile(filename,JSON.stringify([neighbor,{_id:'reviewed',member:{fullName:'Old member'}}]));
+ const updated={_id:'reviewed',member:{fullName:'Updated member'}};
+ await patchReviewedHouseholdCache({filename,householdId:'reviewed',rows:[updated]});
+ assert.deepEqual(JSON.parse(await fs.readFile(filename,'utf8')),[neighbor,updated]);
+ await fs.writeFile(filename,'invalid JSON');
+ await assert.rejects(patchReviewedHouseholdCache({filename,householdId:'reviewed',rows:[updated]}));
+ assert.equal(await fs.readFile(filename,'utf8'),'invalid JSON');
+});
 
 test('failed and malformed IPC refreshes preserve the loaded cache and do not overwrite its file',async()=>{
  const {refreshDesktopDataset}=await helpers();

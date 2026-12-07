@@ -6,11 +6,22 @@ export async function readReviewResponse(response, fallback) {
   try { data = await response.json(); } catch {
     throw Object.assign(new Error(fallback), { status: response.status });
   }
-  if (!response.ok || data?.success !== true) {
-    throw Object.assign(new Error(data?.message || fallback), { status: response.status });
-  }
   const offline = workflowMetadata(data, response);
+  if (!response.ok || data?.success !== true) {
+    throw Object.assign(new Error(data?.message || fallback), { status: response.status, code: data?.code, offline });
+  }
   return offline ? { ...data, offline } : data;
+}
+
+export function applyReviewRecord(records, confirmed) {
+  return records.map(record => {
+    if (String(record._id) !== String(confirmed._id)) return record;
+    const next = { ...record, ...confirmed };
+    for (const field of ['user_id', 'kariya_id', 'mohalla_id']) {
+      if (record[field]?._id && String(record[field]._id) === confirmed[field]) next[field] = record[field];
+    }
+    return next;
+  });
 }
 
 // Each module can remain usable when another module is unavailable.

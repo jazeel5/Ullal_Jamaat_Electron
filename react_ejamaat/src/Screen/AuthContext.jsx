@@ -3,6 +3,7 @@ import { refreshDesktopDataset, createDataRefreshSignal, runPendingRefresh } fro
 import { apiFetch } from "../lib/apiClient";
 import { createBrowserBootstrapLoader, loadBrowserAdmin } from "../lib/browserBootstrap";
 import { clearClientSession } from "../lib/clientSession";
+import { replaceCachedHouseholdRows } from "../lib/clientHouseholdForm";
 import React, {
   createContext,
   useContext,
@@ -53,7 +54,7 @@ export const AuthProvider = ({ children }) => {
     const accept = state => {
       if(!active || !state) return;
       setWorkflowState(state);
-      window.dispatchEvent(new Event('offline-data-changed'));
+      window.dispatchEvent(new CustomEvent('offline-data-changed', { detail: state }));
     };
     window.requestWorkflows.status().then(accept).catch(()=>{});
     const remove=window.requestWorkflows.onState(accept);
@@ -349,6 +350,15 @@ export const AuthProvider = ({ children }) => {
     );
   };
 
+  const refreshReviewedHousehold = async id => {
+    if (!window.ipcRenderer) return loadFreshData();
+    const householdId = String(id?._id ?? id ?? '');
+    const result = await window.ipcRenderer.invoke('refresh-reviewed-household', householdId);
+    setAllFamily(rows => replaceCachedHouseholdRows(rows, householdId, result.family));
+    setPopulation(rows => replaceCachedHouseholdRows(rows, householdId, result.population));
+    if (!result.cached) throw new Error('The household directory cache could not be refreshed.');
+  };
+
   const syncAll = () => {
     if (manualSync.current) return manualSync.current;
     setManualSyncing(true);
@@ -635,6 +645,7 @@ export const AuthProvider = ({ children }) => {
         toastMessage,
         SyncData,
         loadFreshData,
+        refreshReviewedHousehold,
         workflowState,
         legacyQueue,
         manualSyncing,

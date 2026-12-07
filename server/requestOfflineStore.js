@@ -22,6 +22,11 @@ const decisionRoutes = [
 ];
 const secretKey = /^(?:token|auth[-_]?token|authorization|password|passwordHash|accessToken|refreshToken|jwtSecret|secret|otp)$/i;
 const statuses = new Set(['queued', 'conflict', 'failed']);
+const reviewInboxKeys = {
+  '/user/update-requests': 'requests',
+  '/marriage-aid/all-requests': 'requests',
+  '/demise-report/all': 'reports',
+};
 
 function failure(code, message) {
   return Object.assign(new Error(message), { code });
@@ -201,6 +206,18 @@ function createRequestOfflineStore({ directory, fsPromises = defaultFs, now = ()
     cacheSet(scope, route, payload) {
       const key = normalizeCacheRoute(route), cloned = jsonClone(payload);
       return operate(scope, data => {
+        const listKey = reviewInboxKeys[key];
+        const previous = data.cache[key]?.payload?.[listKey];
+        if (listKey && Array.isArray(previous) && Array.isArray(cloned[listKey])) {
+          const reviewed = new Map(previous.filter(record => record?.status && record.status !== 'Pending')
+            .map(record => [String(record._id), record]));
+          cloned[listKey] = cloned[listKey].map(record => {
+            const latest = reviewed.get(String(record?._id));
+            // A read started before a decision can return after that decision.
+            return latest && record.status === 'Pending' && Date.parse(latest.updatedAt) >= Date.parse(record.updatedAt)
+              ? latest : record;
+          });
+        }
         const entry = { route: key, payload: cloned, cachedAt: timestamp(now()) };
         data.cache[key] = entry;
         return entry;
@@ -233,9 +250,10 @@ function createRequestOfflineStore({ directory, fsPromises = defaultFs, now = ()
     list(scope) { return operate(scope, data => data.outbox); },
     update(scope, id, patch) {
       identifier(id);
-      if (!plain(patch) || Object.keys(patch).some(key => !['status', 'error', 'attempts', 'lastAttemptAt'].includes(key))) throw failure('OFFLINE_STORE_INPUT', 'Only offline delivery state can be updated.');
+      if (!plain(patch) || Object.keys(patch).some(key => !['status', 'error', 'errorCode', 'attempts', 'lastAttemptAt'].includes(key))) throw failure('OFFLINE_STORE_INPUT', 'Only offline delivery state can be updated.');
       if (patch.status !== undefined && !statuses.has(patch.status)) throw failure('OFFLINE_STORE_INPUT', 'The offline delivery state is invalid.');
       if (patch.error !== undefined && (typeof patch.error !== 'string' || patch.error.length > 2000)) throw failure('OFFLINE_STORE_INPUT', 'The offline error message is invalid.');
+      if (patch.errorCode !== undefined && (typeof patch.errorCode !== 'string' || !/^[A-Z][A-Z0-9_]{0,79}$/.test(patch.errorCode))) throw failure('OFFLINE_STORE_INPUT', 'The offline error code is invalid.');
       if (patch.attempts !== undefined && (!Number.isSafeInteger(patch.attempts) || patch.attempts < 0)) throw failure('OFFLINE_STORE_INPUT', 'The offline attempt count is invalid.');
       const updated = { ...patch };
       if (patch.lastAttemptAt !== undefined && patch.lastAttemptAt !== null) updated.lastAttemptAt = timestamp(patch.lastAttemptAt);
@@ -244,6 +262,23 @@ function createRequestOfflineStore({ directory, fsPromises = defaultFs, now = ()
         if (!entry) return null;
         Object.assign(entry, updated, { updatedAt: timestamp(now()) });
         return entry;
+      }, true);
+    },
+    completeDecision(scope, id, inbox, listKey, record) {
+      identifier(id);
+      const key = normalizeCacheRoute(inbox);
+      const confirmed = jsonClone(record);
+      return operate(scope, data => {
+        const records = data.cache[key]?.payload?.[listKey];
+        const saved = Array.isArray(records) && records.find(item => String(item?._id) === String(confirmed._id));
+        if (saved) {
+          for (const field of ['user_id', 'kariya_id', 'mohalla_id']) {
+            if (plain(saved[field]) && String(saved[field]._id) === confirmed[field]) delete confirmed[field];
+          }
+          Object.assign(saved, confirmed);
+        }
+        data.outbox = data.outbox.filter(entry => entry.id !== id);
+        return true;
       }, true);
     },
     remove(scope, id) {
