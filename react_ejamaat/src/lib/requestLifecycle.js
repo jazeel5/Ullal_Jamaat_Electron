@@ -25,9 +25,12 @@ export function applyReviewRecord(records, confirmed) {
 }
 
 // Each module can remain usable when another module is unavailable.
-export async function loadReviewInbox(loaders) {
+export async function loadReviewInbox(loaders, onSettled = () => {}) {
   const names = Object.keys(loaders);
-  const results = await Promise.allSettled(names.map(name => Promise.resolve().then(loaders[name])));
+  const results = await Promise.allSettled(names.map(name => Promise.resolve().then(loaders[name]).then(
+    records => { onSettled(name, { records }); return records; },
+    error => { onSettled(name, { error }); throw error; },
+  )));
   const lists = {}, errors = [];
   results.forEach((result, index) => {
     const name = names[index];

@@ -6,7 +6,7 @@ import RequestPagination from './RequestPagination';
 import OfflineWorkflowNotice, { OfflineWorkflowBadge } from './OfflineWorkflowNotice';
 import { addQueuedWorkflow, canChangeWorkflowRecord, isOutdatedHouseholdReview, isQueuedResponse, needsWorkflowReview, recordWorkflow, workflowEvent } from '../../lib/offlineWorkflow';
 import { paginateItems } from '../../lib/requestPagination';
-import { canReviewRequest, changedRequestFields, filterReviewIndex, indexReviewRequests, indexUpdateRequests, previousRequestMember, profileDecisionLabel, profileReviewDraft, profileReviewFields, requestsForReviewTab } from '../../lib/requestReview';
+import { canReviewRequest, changedRequestFields, filterReviewIndex, indexReviewRequests, indexUpdateRequests, profileDecisionLabel, profileReviewDraft, profileReviewFields, requestMemberName, requestSpouses, requestsForReviewTab } from '../../lib/requestReview';
 import { applyReviewRecord, fetchProfileRequests, loadReviewInbox, readReviewResponse, refreshReviewConflict, submitDemiseDecision, submitProfileDecision } from '../../lib/requestLifecycle';
 import { apiFetch as fetch } from "../../lib/apiClient";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
@@ -90,6 +90,61 @@ const memberPropLabels = {
   spouseDetails: "Spouse & Marriage Registration Details",
 };
 
+const memberChangeLabels = {
+  added: 'Add family member',
+  updated: 'Update family member',
+  removed: 'Remove family member',
+  marriage: 'Marriage registration',
+  demise: 'Demise update',
+};
+
+const comparisonKey = (comparison, details) => comparison.index ?? `removed-${details.comparisons.indexOf(comparison)}`;
+
+function spouseDetailFields(spouse, dateLabel) {
+  return [
+    ['Spouse name', spouse.fullName],
+    ['Marriage date', spouse.marriageDate && dateLabel(spouse.marriageDate)],
+    ['Gender', spouse.gender],
+    ['Spouse date of birth', spouse.dateOfBirth && dateLabel(spouse.dateOfBirth)],
+    ['Mobile number', spouse.mobileNumber],
+    ['Occupation', spouse.occupation],
+    ['Academic education', spouse.academicEducationLevel],
+    ['ID document type', spouse.idDocType],
+  ].filter(([, value]) => value);
+}
+
+function RequestOverview({ details, onViewMember, dateLabel }) {
+  if (!details || (!details.fields.length && !details.members.length)) return null;
+  const { fields, members } = details;
+  return (
+    <section aria-labelledby="requested-changes" className="space-y-3 rounded-xl border bg-muted/20 p-4">
+      <h2 id="requested-changes" className="text-sm font-semibold">Requested changes</h2>
+      {members.length > 0 && (
+        <ul className="space-y-2 text-sm">
+          {members.slice(0, 5).map((member, index) => (
+            <li key={index}>
+              <button type="button" className="max-w-full break-words text-left font-medium text-primary underline-offset-4 hover:underline focus-visible:underline" onClick={() => onViewMember(member)}>
+                {memberChangeLabels[member.type]} · {requestMemberName(member)}
+              </button>
+              {member.spouses.length > 0 && (
+                <ul className="break-words text-xs text-muted-foreground">
+                  {member.spouses.map((spouse, spouseIndex) => (
+                    <li key={spouseIndex}>
+                      {[spouse.fullName && `Spouse ${spouse.fullName}`, spouse.marriageDate && `Marriage date ${dateLabel(spouse.marriageDate)}`].filter(Boolean).join(' · ')}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+          {members.length > 5 && <li className="text-muted-foreground">{members.length - 5} more in Family members</li>}
+        </ul>
+      )}
+      {fields.length > 0 && <p className="break-words text-sm text-muted-foreground">{fields.map(field => fieldLabels[field]).join(' · ')}</p>}
+    </section>
+  );
+}
+
 export default function UpdateRequestsReview() {
   const globalContext = useGlobalContext();
   const refreshReviewedHousehold = globalContext?.refreshReviewedHousehold;
@@ -127,7 +182,7 @@ export default function UpdateRequestsReview() {
   const [showUnchanged, setShowUnchanged] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [inboxResults, setInboxResults] = useState({});
   const [refreshing, setRefreshing] = useState(false);
   const [householdRefreshWarning, setHouseholdRefreshWarning] = useState('');
   const [processing, setProcessing] = useState(false);
@@ -150,6 +205,7 @@ export default function UpdateRequestsReview() {
   const [aidDecisionError, setAidDecisionError] = useState("");
   const aidDecisionInFlight = useRef(false);
   const fetchRevision = useRef(0);
+  const listRevisions = useRef({ Updates: 0, Assistance: 0, Demise: 0 });
   const householdRefresh = useRef(Promise.resolve());
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
@@ -160,62 +216,76 @@ export default function UpdateRequestsReview() {
 
   // Demise Reports Separate Table State
   const [demiseReports, setDemiseReports] = useState([]);
+  const showingDemise = activeTab === 'DEATH_CERTIFICATE';
+  const loading = inboxResults[selectedModule] === undefined && (!showingDemise || inboxResults.Demise === undefined);
+  const inboxError = [inboxResults[selectedModule], showingDemise && inboxResults.Demise].filter(Boolean).join(' ');
 
-  const fetchAllSubmissions = useCallback(async ({ background = false } = {}) => {
+  const fetchAllSubmissions = useCallback(async ({ background = false, live = !background } = {}) => {
     const revision = ++fetchRevision.current;
     if (!background) setRefreshing(true);
     setLoadError('');
     let historyNotice = '';
     const metadata = {};
+    const read = route => fetch(route, live ? { cache: 'reload' } : undefined);
     const loadList = async (route, key) => {
-      const response = await fetch(route);
+      const response = await read(route);
       const data = await readReviewResponse(response, 'Could not load requests. Please retry.');
       if (!Array.isArray(data[key])) throw new Error('The server returned an incomplete request list. Please retry.');
       metadata.Demise = data.offline || null;
       return data[key];
     };
-    try {
-      const { lists, errors } = await loadReviewInbox({
-        Updates: () => fetchProfileRequests(fetch, warning => { historyNotice = warning; }, value => { metadata.Updates = value; }),
-        Assistance: () => fetchMarriageAidRequests(fetch, value => { metadata.Assistance = value; }),
-        Demise: () => loadList('/demise-report/all', 'reports'),
-      });
-      if (fetchRevision.current !== revision) return;
-      setOfflineMetadata(previous => ({ ...previous, ...metadata }));
-      if (lists.Updates) setUpdateRequests(lists.Updates);
-      if (lists.Assistance) setMarriageAidRequests(lists.Assistance);
-      if (lists.Demise) {
-        setDemiseReports(lists.Demise);
-        setDemiseReview(previous => previous ? lists.Demise.find(item => item._id === previous._id) || null : null);
+    const loaders = {
+      Updates: () => fetchProfileRequests(read, warning => { historyNotice = warning; }, value => { metadata.Updates = value; }),
+      Assistance: () => fetchMarriageAidRequests(read, value => { metadata.Assistance = value; }),
+      Demise: () => loadList('/demise-report/all', 'reports'),
+    };
+    const revisions = Object.fromEntries(Object.keys(loaders).map(module => [module, ++listRevisions.current[module]]));
+    await loadReviewInbox(loaders, (module, { records, error }) => {
+      if (listRevisions.current[module] !== revisions[module]) return;
+      setInboxResults(previous => ({ ...previous, [module]: error ? error.message || 'Could not load requests. Please retry.' : '' }));
+      if (error) return;
+      setOfflineMetadata(previous => ({ ...previous, [module]: metadata[module] }));
+      if (module === 'Demise') {
+        setDemiseReports(records);
+        setDemiseReview(previous => previous && records.find(item => item._id === previous._id) || null);
+        return;
       }
-      const activeList = activeTabRef.current === 'MARRIAGE_AID' ? lists.Assistance : lists.Updates;
-      if (activeList) setSelectedRequest(previous => previous ? requestsForReviewTab(activeTabRef.current,lists.Updates,lists.Assistance).find(item => item._id === previous._id) || null : null);
-      setHistoryWarning(historyNotice);
-      setLoadError(errors.join(' '));
-    } catch (error) {
-      if (fetchRevision.current === revision) setLoadError(error.message);
-    } finally {
-      if (fetchRevision.current === revision) {
-        setLoading(false);
-        setRefreshing(false);
+      const assistance = module === 'Assistance';
+      if (assistance) setMarriageAidRequests(records);
+      else {
+        setUpdateRequests(records);
+        setHistoryWarning(historyNotice);
       }
-    }
+      const tab = activeTabRef.current;
+      if ((tab === 'MARRIAGE_AID') === assistance) {
+        const activeList = assistance ? records : requestsForReviewTab(tab, records);
+        setSelectedRequest(previous => previous && activeList.find(item => item._id === previous._id) || null);
+      }
+    });
+    if (fetchRevision.current === revision) setRefreshing(false);
   }, []);
 
   useEffect(() => {
     const revision = fetchRevision;
+    const lists = listRevisions.current;
     const onSyncChange = event => {
       if (!aidDecisionInFlight.current && !event.detail?.syncing) fetchAllSubmissions({ background: true });
     };
+    const onOnline = () => { if (!aidDecisionInFlight.current) fetchAllSubmissions({ background: true, live: true }); };
     fetchAllSubmissions();
     window.addEventListener(workflowEvent, onSyncChange);
-    return () => { revision.current++; window.removeEventListener(workflowEvent, onSyncChange); };
+    window.addEventListener('online', onOnline);
+    return () => {
+      revision.current++;
+      for (const module of Object.keys(lists)) lists[module]++;
+      window.removeEventListener(workflowEvent, onSyncChange);
+      window.removeEventListener('online', onOnline);
+    };
   }, [fetchAllSubmissions]);
 
-  const startDecision = () => {
+  const startDecision = module => {
     // Discard reads started before this decision so a pending snapshot cannot replace it.
-    fetchRevision.current++;
-    setRefreshing(false);
+    listRevisions.current[module]++;
     aidDecisionInFlight.current = true;
     setProcessing(true);
     setSuccessMessage('');
@@ -239,7 +309,7 @@ export default function UpdateRequestsReview() {
 
   const handleProcessDemiseReport = async (reportId, action) => {
     if (aidDecisionInFlight.current || !canChangeWorkflowRecord(demiseReview,offlineMetadata.Demise,'/demise-report/')) return;
-    startDecision(); setReviewError('');
+    startDecision('Demise'); setReviewError('');
     try {
       const result = await submitDemiseDecision(reportId, action, demiseRejectionReason, fetch);
       setDemiseReview(null);
@@ -260,6 +330,9 @@ export default function UpdateRequestsReview() {
   };
 
   const updateIndex = useMemo(() => indexUpdateRequests(updateRequests), [updateRequests]);
+  const updateDetails = useMemo(() => new Map(Object.values(updateIndex).flat().map(entry => [entry.request._id, entry])), [updateIndex]);
+  const selectedDetails = updateDetails.get(selectedRequest?._id);
+  const visibleMembers = (showUnchanged ? selectedDetails?.comparisons : selectedDetails?.members) || [];
   const aidIndex = useMemo(() => indexReviewRequests(marriageAidRequests), [marriageAidRequests]);
   const demiseIndex = useMemo(() => indexReviewRequests(demiseReports), [demiseReports]);
 
@@ -275,8 +348,24 @@ export default function UpdateRequestsReview() {
     setSelectedRequest(request); setDetailOpen(true); setReviewError('');
     const draft = profileReviewDraft(request);
     setApprovedFields(draft.approvedFields); setEditedData(draft.editedData); setExpandedMembers({});
-    setReviewSection(changedRequestFields(request).some(field => field !== 'members') ? 'household' : 'members');
+    const details = updateDetails.get(request._id);
+    setReviewSection(details?.members.length && (activeTab === 'MARRIAGE_REGISTRATION' || !details.fields.length) ? 'members' : 'household');
     setFieldPage(1); setMemberPage(1); setMemberFieldPage(1); setShowUnchanged(false);
+  };
+
+  const viewMemberChange = member => {
+    setReviewSection('members');
+    setMemberPage(visibleMembers.indexOf(member) + 1);
+    setMemberFieldPage(1);
+    setExpandedMembers(previous => ({ ...previous, [comparisonKey(member, selectedDetails)]: true }));
+  };
+
+  const requestSummary = request => {
+    const details = updateDetails.get(request._id);
+    if (!details) return '';
+    const labels = details.members.map(member => `${memberChangeLabels[member.type]} · ${requestMemberName(member)}`)
+      .concat(details.fields.map(field => fieldLabels[field]));
+    return labels.length > 1 ? `${labels[0]} · +${labels.length - 1} more` : labels[0];
   };
 
   const toggleFieldApproval = (field, isApproved) => {
@@ -323,13 +412,13 @@ export default function UpdateRequestsReview() {
   const toggleMemberExpand = (index) => {
     setExpandedMembers((prev) => ({
       ...prev,
-      [index]: !prev[index],
+      [index]: prev[index] === false,
     }));
   };
 
   const handleSaveDecisions = async (rejectOutdated = false) => {
     if (aidDecisionInFlight.current || (rejectOutdated ? !outdatedReview : !canReview)) return;
-    startDecision(); setReviewError('');
+    startDecision('Updates'); setReviewError('');
     try {
       if (rejectOutdated && selectedWorkflow?.id) {
         await discardRequestWorkflow(selectedWorkflow.id);
@@ -386,7 +475,7 @@ export default function UpdateRequestsReview() {
   // Both review screens use the same payload and server-error handling.
   const processAidDecision = async status => {
     if (aidDecisionInFlight.current || !canReview) return;
-    startDecision(); setAidDecisionError('');
+    startDecision('Assistance'); setAidDecisionError('');
     try {
       const result = await submitAidDecision(selectedRequest, status, rejectionReasonInput);
       if (isQueuedResponse(result)) {
@@ -498,77 +587,66 @@ export default function UpdateRequestsReview() {
     return <span className="font-semibold text-foreground text-sm">{String(val)}</span>;
   };
 
-  // Render Detailed Member-by-Member Form List
   const renderFamilyMembersDetailed = () => {
-    const oldMembers = Array.isArray(selectedRequest?.oldData?.members) ? selectedRequest.oldData.members : [];
-    const newMembers = Array.isArray(editedData.members)
-      ? editedData.members
-      : Array.isArray(selectedRequest?.newData?.members)
-      ? selectedRequest.newData.members
-      : [];
-
-    const maxMembers = Math.max(oldMembers.length, newMembers.length);
-    if (maxMembers === 0) {
-      return <p className="text-xs text-muted-foreground italic">No family members submitted.</p>;
+    if (!visibleMembers.length) {
+      return <p className="text-sm text-muted-foreground">No individual member details changed.</p>;
     }
-
+    const memberPages = paginateItems(visibleMembers, memberPage, 1);
     const memberPropKeys = Object.keys(memberPropLabels);
 
     return (
       <div className="space-y-4 pt-2">
-        <div className="flex items-center justify-between bg-primary/10 p-3 rounded-lg border border-primary/20">
-          <h4 className="font-bold text-sm flex items-center gap-2 text-primary">
-            <Users className="w-5 h-5" />
-            Detailed Family Members Comparison ({maxMembers} Members)
-          </h4>
-          <span className="text-xs text-muted-foreground font-medium">
-            Review member details & documents below
-          </span>
-        </div>
+        {memberPages.totalPages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+            <p className="text-sm text-muted-foreground">Member {memberPages.page} of {memberPages.totalItems}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={memberPages.page === 1} onClick={() => { setMemberPage(memberPages.page - 1); setMemberFieldPage(1); }}>Previous member</Button>
+              <Button type="button" size="sm" variant="outline" disabled={memberPages.page === memberPages.totalPages} onClick={() => { setMemberPage(memberPages.page + 1); setMemberFieldPage(1); }}>Next member</Button>
+            </div>
+          </div>
+        )}
+        {memberPages.items.map(comparison => {
+          const { index: mIdx, previous, member, type } = comparison;
+          const oldM = previous || {};
+          const newM = editedData.members?.[mIdx] || member || {};
+          const canEditMember = canReview && Boolean(member);
+          const memberKey = comparisonKey(comparison, selectedDetails);
+          const isExpanded = expandedMembers[memberKey] !== false;
+          const spouseDetails = showUnchanged ? requestSpouses(newM) : comparison.spouses;
+          const propertyPages = paginateItems(memberPropKeys.filter(key =>
+            (showUnchanged || JSON.stringify(oldM[key]) !== JSON.stringify(newM[key])) &&
+            !(key === 'spouseDetails' && requestSpouses(newM).length > 0)
+          ), memberFieldPage, 6);
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
-          <p className="text-sm text-muted-foreground">Member {Math.min(memberPage,maxMembers)} of {maxMembers}</p>
-          <div className="flex gap-2"><Button type="button" size="sm" variant="outline" disabled={memberPage <= 1} onClick={() => { setMemberPage(value => value - 1); setMemberFieldPage(1); }}>Previous member</Button><Button type="button" size="sm" variant="outline" disabled={memberPage >= maxMembers} onClick={() => { setMemberPage(value => value + 1); setMemberFieldPage(1); }}>Next member</Button></div>
-        </div>
-        {paginateItems(Array.from({length:maxMembers}, (_, index) => index), memberPage, 1).items.map((mIdx) => {
-          const oldM = previousRequestMember(oldMembers, newMembers[mIdx], mIdx) || {};
-          const newM = newMembers[mIdx] || {};
-          const isExpanded = expandedMembers[mIdx] !== false;
-          const propertyPages = paginateItems(memberPropKeys.filter(key => (showUnchanged || JSON.stringify(oldM[key]) !== JSON.stringify(newM[key])) && !(key === 'spouseDetails' && Array.isArray(newM.spouseDetails) && newM.spouseDetails.length > 0)),memberFieldPage,6);
-
-          const memberName = newM.fullName || oldM.fullName || `Member #${mIdx + 1}`;
+          const memberName = newM.fullName || requestMemberName(comparison);
           const relation = newM.relationToOwner || oldM.relationToOwner || "Member";
 
           return (
-            <Card key={mIdx} className="border shadow-sm overflow-hidden">
+            <Card key={memberKey} className="border shadow-sm overflow-hidden">
               {/* Member Card Header */}
               <div
-                className="flex items-center justify-between p-3.5 bg-muted/50 border-b cursor-pointer hover:bg-muted/70 transition-colors"
-                onClick={() => toggleMemberExpand(mIdx)}
+                className="flex items-center justify-between gap-2 p-3.5 bg-muted/50 border-b"
               >
-                <div className="flex items-center gap-3">
-                  <div className="bg-primary/20 p-2 rounded-full text-primary font-bold text-xs">
-                    #{mIdx + 1}
-                  </div>
-                  <div>
-                    <h5 className="font-bold text-sm text-foreground flex items-center gap-2">
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h5 className="break-words font-bold text-sm text-foreground">
                       {memberName}
+                      </h5>
                       <Badge variant="outline" className="text-[10px] font-semibold uppercase">
                         {relation}
                       </Badge>
-                      {newM.status === "Deceased" && (
-                        <Badge variant="destructive" className="text-[10px] font-bold">
-                          🕊️ Deceased
-                        </Badge>
+                      {memberChangeLabels[type] && (
+                        <Badge variant="secondary">{type === 'added' ? 'New member' : memberChangeLabels[type]}</Badge>
                       )}
-                    </h5>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Gender: {newM.gender || oldM.gender || "N/A"} • DOB: {newM.dateOfBirth || oldM.dateOfBirth || "N/A"}
-                    </p>
-                  </div>
+                    </div>
+                    {(newM.gender || oldM.gender || newM.dateOfBirth || oldM.dateOfBirth) && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {[newM.gender || oldM.gender, (newM.dateOfBirth || oldM.dateOfBirth) && `Born ${dateLabel(newM.dateOfBirth || oldM.dateOfBirth)}`].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button type="button" variant="ghost" size="sm" className="h-8 w-8 p-0">
+                <div className="shrink-0">
+                  <Button type="button" aria-label={`${isExpanded ? 'Hide' : 'Show'} details for ${memberName}`} aria-expanded={isExpanded} onClick={() => toggleMemberExpand(memberKey)} variant="ghost" size="sm" className="h-8 w-8 p-0">
                     {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </Button>
                 </div>
@@ -578,53 +656,24 @@ export default function UpdateRequestsReview() {
               {isExpanded && (
                 <CardContent className="p-4 space-y-3 bg-card">
                   {/* Marriage Registration & Spouse Verification Card */}
-                  {Array.isArray(newM.spouseDetails) && newM.spouseDetails.length > 0 && (
+                  {spouseDetails.length > 0 && (
                     <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3 mb-4">
                       <div className="flex items-center justify-between border-b border-teal-200 dark:border-teal-800 pb-2">
                         <h6 className="font-bold text-sm text-primary flex items-center gap-2">
-                          💍 Marriage Registration & Spouse Details ({newM.spouseDetails.length})
+                          {showUnchanged ? 'Spouse details' : 'Submitted spouse details'}
                         </h6>
-                        <Badge className="bg-primary text-primary-foreground text-[10px] font-bold">
-                          Marital Status: Married
-                        </Badge>
                       </div>
 
-                      {newM.spouseDetails.map((spouse, sIdx) => (
+                      {spouseDetails.map((spouse, sIdx) => (
                         <div key={sIdx} className="space-y-3 bg-background/80 p-3.5 rounded-lg border border-teal-200 dark:border-teal-900">
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                            <div>
-                              <span className="text-muted-foreground block text-[10px] uppercase font-bold">Spouse Name</span>
-                              <span className="font-bold text-foreground text-sm">{spouse.fullName || "N/A"}</span>
-                            </div>
-                            <div>
-                              <span className="text-muted-foreground block text-[10px] uppercase font-bold">Gender</span>
-                              <span className="font-semibold text-foreground">{spouse.gender || "N/A"}</span>
-                            </div>
-                            <div>
-                              <span className="text-muted-foreground block text-[10px] uppercase font-bold">Marriage Date</span>
-                              <span className="font-semibold text-primary">{spouse.marriageDate || "N/A"}</span>
-                            </div>
-                            <div>
-                              <span className="text-muted-foreground block text-[10px] uppercase font-bold">Spouse DOB</span>
-                              <span className="font-semibold text-foreground">{spouse.dateOfBirth || "N/A"}</span>
-                            </div>
-                            <div>
-                              <span className="text-muted-foreground block text-[10px] uppercase font-bold">Mobile Number</span>
-                              <span className="font-semibold text-foreground">{spouse.mobileNumber || "N/A"}</span>
-                            </div>
-                            <div>
-                              <span className="text-muted-foreground block text-[10px] uppercase font-bold">Occupation</span>
-                              <span className="font-semibold text-foreground">{spouse.occupation || "N/A"}</span>
-                            </div>
-                            <div>
-                              <span className="text-muted-foreground block text-[10px] uppercase font-bold">Academic Education</span>
-                              <span className="font-semibold text-foreground">{spouse.academicEducationLevel || "N/A"}</span>
-                            </div>
-                            <div>
-                              <span className="text-muted-foreground block text-[10px] uppercase font-bold">ID Document Type</span>
-                              <span className="font-semibold text-foreground">{spouse.idDocType || "Aadhaar Card"}</span>
-                            </div>
-                          </div>
+                          <dl className="grid grid-cols-2 gap-3 break-words text-sm sm:grid-cols-4">
+                            {spouseDetailFields(spouse, dateLabel).map(([label, value]) => (
+                              <div key={label} className="min-w-0">
+                                <dt className="text-xs text-muted-foreground">{label}</dt>
+                                <dd className="font-semibold">{value}</dd>
+                              </div>
+                            ))}
+                          </dl>
 
                           {spouse.houseAddress ? (
                             <div className="text-xs">
@@ -633,7 +682,7 @@ export default function UpdateRequestsReview() {
                             </div>
                           ) : null}
 
-                          <div className="pt-2 border-t flex flex-wrap gap-3">
+                          {(spouse.marriageCertificateDocUrl || spouse.idDocUrl) && <div className="pt-2 border-t flex flex-wrap gap-3">
                             {spouse.marriageCertificateDocUrl ? (
                               <div className="flex-1 min-w-[200px] p-2 bg-muted/40 rounded-lg border flex items-center justify-between">
                                 <div>
@@ -669,7 +718,7 @@ export default function UpdateRequestsReview() {
                                 </Button>
                               </div>
                             ) : null}
-                          </div>
+                          </div>}
                         </div>
                       ))}
                     </div>
@@ -733,10 +782,6 @@ export default function UpdateRequestsReview() {
                     const isPropChanged = JSON.stringify(oldPropVal) !== JSON.stringify(newPropVal);
                     const isAadhaarDoc = propKey === "aadhaarCardDoc";
                     const isDeathDoc = propKey === "deathCertificateDoc";
-
-                    if (propKey === "spouseDetails" && Array.isArray(newM.spouseDetails) && newM.spouseDetails.length > 0) {
-                      return null; // Already rendered in dedicated card above
-                    }
 
                     return (
                       <div
@@ -803,7 +848,7 @@ export default function UpdateRequestsReview() {
                               ) : (
                                 <span className="text-muted-foreground italic text-xs">No Document</span>
                               )}
-                              {canReview && <Input
+                              {canEditMember && <Input
                                 type="text"
                                 className="h-7 text-[11px] font-mono mt-1"
                                 placeholder="Edit Image Path/URL..."
@@ -811,7 +856,7 @@ export default function UpdateRequestsReview() {
                                 onChange={(e) => handleMemberPropChange(mIdx, propKey, e.target.value)}
                               />}
                             </div>
-                          ) : !canReview ? renderFieldValue(propKey, newPropVal) : (
+                          ) : !canEditMember ? renderFieldValue(propKey, newPropVal) : (
                             propKey === 'gender' ? <select aria-label={`${memberName} gender`} value={newPropVal || ''} onChange={event => handleMemberPropChange(mIdx,propKey,event.target.value)} className="h-9 w-full rounded-lg border bg-background px-2 text-sm"><option value="">Choose gender</option><option value="Male">Male</option><option value="Female">Female</option></select> : <Input
                               type={propKey === 'dateOfBirth' || propKey === 'dateOfDeath' ? 'date' : propKey === 'annualIncome' ? 'number' : 'text'}
                               aria-label={`${memberName} ${propLabel}`}
@@ -846,12 +891,14 @@ export default function UpdateRequestsReview() {
     ['MARRIAGE_AID','Marriage aid',aidIndex.length,Coins],
     ['DEATH_CERTIFICATE','Demise reports',demiseIndex.length + updateIndex.DEATH_CERTIFICATE.length,User],
   ];
-  const dateLabel = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}) : 'Not recorded';
+  const dateLabel = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleDateString('en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', ...(/^\d{4}-\d{2}-\d{2}$/.test(value) ? { timeZone: 'UTC' } : {}),
+  }) : 'Not recorded';
 
   return (
     <div className="app-page space-y-6">
     <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5"><div className="space-y-2"><h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Layers className="h-5 w-5" /></span>Requests & verification</h1><p className="max-w-2xl text-sm text-muted-foreground">Review household changes and service applications, one request at a time.</p></div><Button variant="outline" onClick={() => fetchAllSubmissions()} disabled={loading || refreshing || processing}><RefreshCw className={`mr-2 h-4 w-4 ${loading || refreshing ? 'animate-spin' : ''}`} />Refresh</Button></header>
-    {loadError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><p>{loadError}</p><Button variant="outline" size="sm" onClick={fetchAllSubmissions}>Retry</Button></div>}
+    {(loadError || inboxError) && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"><p>{loadError || inboxError}</p><Button variant="outline" size="sm" disabled={refreshing || processing} onClick={() => fetchAllSubmissions()}>Retry</Button></div>}
     {householdRefreshWarning && <p role="status" className="text-sm text-muted-foreground">{householdRefreshWarning}</p>}
     {historyWarning && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-muted-foreground">{historyWarning}</p>}
     <OfflineWorkflowNotice metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} recordIds={currentTabIds} />
@@ -861,8 +908,8 @@ export default function UpdateRequestsReview() {
     <Card className="review-inbox gap-0 overflow-hidden py-0"><div className="directory-toolbar p-4 sm:p-5"><RecordSearch label="Search requests" placeholder="Name, household, door or form"
       value={search} onChange={value => { setSearch(value); setPage(1); setDemisePage(1); }} /><select aria-label="Request status" value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setPage(1); setDemisePage(1); }} className="directory-select">{['ALL','Pending','Approved','Partially Approved','Rejected','Processed'].map(status => <option key={status} value={status}>{status === 'ALL' ? 'All statuses' : status}</option>)}</select>{search || statusFilter !== 'ALL' ? <Button variant="ghost" onClick={() => { setSearch(''); setStatusFilter('ALL'); setPage(1); setDemisePage(1); }}>Clear filters</Button> : null}</div>
       {loading ? <div role="status" className="flex items-center justify-center gap-3 border-t py-16 text-sm text-muted-foreground"><RefreshCw className="h-5 w-5 animate-spin" />Loading requests…</div> : <>
-        {activeTab === 'DEATH_CERTIFICATE' && <section className="border-t" aria-label="Demise reports"><div className="flex items-center justify-between gap-3 px-5 py-4"><h2 className="text-sm font-semibold">Reported demises</h2><Badge variant="outline">{demisePagination.totalItems}</Badge></div>{demisePagination.totalItems ? <div className="review-table-wrap"><table className="review-table" role="table" aria-label="Demise reports"><thead role="rowgroup" className="border-y bg-muted/40 text-xs text-muted-foreground"><tr role="row"><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Deceased member</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Household</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Date of death</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Status</th><th role="columnheader" scope="col" className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody role="rowgroup" className="divide-y">{demisePagination.items.map(report => <tr role="row" key={report._id} className="hover:bg-primary/5"><td role="cell" data-primary="" className="px-5 py-4 font-semibold">{report.deceasedName}<p className="mt-1 text-xs font-normal text-muted-foreground">{report.relationToOwner}</p></td><td role="cell" data-field="Household" className="px-5 py-4">{report.houseOwnerName}<p className="mt-1 text-xs text-muted-foreground">Door {report.doorNumber || '—'}</p></td><td role="cell" data-field="Date of death" className="px-5 py-4 text-muted-foreground">{dateLabel(report.dateOfDeath)}</td><td role="cell" data-field="Status" className="px-5 py-4"><Badge variant="outline">{report.status}</Badge><OfflineWorkflowBadge record={report} metadata={offlineMetadata.Demise} prefix="/demise-report/" /></td><td role="cell" data-actions="" className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => { setDemiseReview(report); setDemiseRejectionReason(''); setReviewError(''); }}>Review</Button></td></tr>)}</tbody></table></div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">No matching demise reports.</p>}<RequestPagination pagination={demisePagination} disabled={processing} onPageChange={setDemisePage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
-        {(activeTab !== 'DEATH_CERTIFICATE' || currentTabList.length > 0) && <section className="border-t" aria-label="Submitted requests">{activeTab === 'DEATH_CERTIFICATE' && <h2 className="px-5 py-4 text-sm font-semibold">Certificate update requests</h2>}{pagination.totalItems ? <div className="review-table-wrap"><table className="review-table" role="table" aria-label="Submitted requests"><thead role="rowgroup" className="border-b bg-muted/40 text-xs text-muted-foreground"><tr role="row"><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Household / applicant</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Door number</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Submitted</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Status</th><th role="columnheader" scope="col" className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody role="rowgroup" className="divide-y">{pagination.items.map(request => <tr role="row" key={request._id} className="hover:bg-primary/5"><td role="cell" data-primary="" className="max-w-72 px-5 py-4"><p className="break-words font-semibold">{activeTab === 'MARRIAGE_AID' ? request.memberName : request.houseOwnerName || 'Household member'}</p><p className="mt-1 text-xs text-muted-foreground">{activeTab === 'MARRIAGE_AID' ? `Groom: ${request.spouseName || '—'}` : typeof request.mohalla_id === 'object' ? request.mohalla_id?.mohallaName : ''}</p></td><td role="cell" data-field="Door number" className="px-5 py-4">{request.doorNumber || '—'}</td><td role="cell" data-field="Submitted" className="px-5 py-4 text-muted-foreground">{dateLabel(request.createdAt)}</td><td role="cell" data-field="Status" className="px-5 py-4"><Badge variant="outline">{request.status || 'Pending'}</Badge><OfflineWorkflowBadge record={request} metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} /></td><td role="cell" data-actions="" className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => selectRequest(request)}>{requestAction(request)}</Button></td></tr>)}</tbody></table></div> : <div className="space-y-2 px-5 py-12 text-center"><CheckCircle className="mx-auto mb-3 h-8 w-8 text-primary/50" /><h2 className="text-base font-semibold">{search || statusFilter !== 'ALL' ? 'No matching requests' : 'You’re all caught up'}</h2><p className="text-sm text-muted-foreground">{search || statusFilter !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'New household submissions will appear here.'}</p></div>}<RequestPagination pagination={pagination} disabled={processing} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
+        {activeTab === 'DEATH_CERTIFICATE' && <section className="border-t" aria-label="Demise reports"><div className="flex items-center justify-between gap-3 px-5 py-4"><h2 className="text-sm font-semibold">Reported demises</h2><Badge variant="outline">{demisePagination.totalItems}</Badge></div>{demisePagination.totalItems ? <div className="review-table-wrap"><table className="review-table" role="table" aria-label="Demise reports"><thead role="rowgroup" className="border-y bg-muted/40 text-xs text-muted-foreground"><tr role="row"><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Deceased member</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Household</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Date of death</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Status</th><th role="columnheader" scope="col" className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody role="rowgroup" className="divide-y">{demisePagination.items.map(report => <tr role="row" key={report._id} className="hover:bg-primary/5"><td role="cell" data-primary="" className="px-5 py-4 font-semibold">{report.deceasedName}<p className="mt-1 text-xs font-normal text-muted-foreground">{report.relationToOwner}</p></td><td role="cell" data-field="Household" className="px-5 py-4">{report.houseOwnerName}<p className="mt-1 text-xs text-muted-foreground">Door {report.doorNumber || '—'}</p></td><td role="cell" data-field="Date of death" className="px-5 py-4 text-muted-foreground">{dateLabel(report.dateOfDeath)}</td><td role="cell" data-field="Status" className="px-5 py-4"><Badge variant="outline">{report.status}</Badge><OfflineWorkflowBadge record={report} metadata={offlineMetadata.Demise} prefix="/demise-report/" /></td><td role="cell" data-actions="" className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => { setDemiseReview(report); setDemiseRejectionReason(''); setReviewError(''); }}>Review</Button></td></tr>)}</tbody></table></div> : <p className="px-5 py-8 text-center text-sm text-muted-foreground">{inboxResults.Demise === undefined ? 'Loading demise reports…' : inboxResults.Demise ? 'Demise reports unavailable.' : 'No matching demise reports.'}</p>}<RequestPagination pagination={demisePagination} disabled={processing} onPageChange={setDemisePage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
+        {(activeTab !== 'DEATH_CERTIFICATE' || currentTabList.length > 0) && <section className="border-t" aria-label="Submitted requests">{activeTab === 'DEATH_CERTIFICATE' && <h2 className="px-5 py-4 text-sm font-semibold">Certificate update requests</h2>}{pagination.totalItems ? <div className="review-table-wrap"><table className="review-table" role="table" aria-label="Submitted requests"><thead role="rowgroup" className="border-b bg-muted/40 text-xs text-muted-foreground"><tr role="row"><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Household / applicant</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Door number</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Submitted</th><th role="columnheader" scope="col" className="px-5 py-3 font-medium">Status</th><th role="columnheader" scope="col" className="px-5 py-3 text-right font-medium">Action</th></tr></thead><tbody role="rowgroup" className="divide-y">{pagination.items.map(request => <tr role="row" key={request._id} className="hover:bg-primary/5"><td role="cell" data-primary="" className="max-w-72 px-5 py-4"><p className="break-words font-semibold">{activeTab === 'MARRIAGE_AID' ? request.memberName : request.houseOwnerName || 'Household member'}</p><p className="mt-1 text-xs text-muted-foreground">{activeTab === 'MARRIAGE_AID' ? `Groom: ${request.spouseName || '—'}` : typeof request.mohalla_id === 'object' ? request.mohalla_id?.mohallaName : ''}</p>{activeTab !== 'MARRIAGE_AID' && <p className="mt-1 break-words text-sm font-medium text-foreground">{requestSummary(request)}</p>}</td><td role="cell" data-field="Door number" className="px-5 py-4">{request.doorNumber || '—'}</td><td role="cell" data-field="Submitted" className="px-5 py-4 text-muted-foreground">{dateLabel(request.createdAt)}</td><td role="cell" data-field="Status" className="px-5 py-4"><Badge variant="outline">{request.status || 'Pending'}</Badge><OfflineWorkflowBadge record={request} metadata={offlineMetadata[selectedModule]} prefix={selectedPrefix} /></td><td role="cell" data-actions="" className="px-5 py-4 text-right"><Button size="sm" variant="outline" disabled={processing} onClick={() => selectRequest(request)}>{requestAction(request)}</Button></td></tr>)}</tbody></table></div> : <div className="space-y-2 px-5 py-12 text-center"><CheckCircle className="mx-auto mb-3 h-8 w-8 text-primary/50" /><h2 className="text-base font-semibold">{inboxResults[selectedModule] ? 'Requests unavailable' : search || statusFilter !== 'ALL' ? 'No matching requests' : 'You’re all caught up'}</h2><p className="text-sm text-muted-foreground">{inboxResults[selectedModule] ? 'Retry to load the latest requests.' : search || statusFilter !== 'ALL' ? 'Change or clear the filters to see other requests.' : 'New household submissions will appear here.'}</p></div>}<RequestPagination pagination={pagination} disabled={processing} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); setDemisePage(1); }} /></section>}
       </>}
     </Card>
     <Dialog open={detailOpen && !!selectedRequest} onOpenChange={open => { if (!processing) setDetailOpen(open); }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"><DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6"><DialogTitle>{tabs.find(item => item[0] === activeTab)?.[1] || 'Review request'}</DialogTitle><DialogDescription>{resolveReview ? 'Review the issue with this request and choose how to proceed.' : canReview ? 'Review the requested changes before applying your decision.' : 'View submitted details and documents.'}</DialogDescription></DialogHeader><div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-6">
@@ -870,16 +917,16 @@ export default function UpdateRequestsReview() {
         <section aria-labelledby="request-resolution-title" className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
           <h2 id="request-resolution-title" className="text-sm font-semibold">{outdatedReview ? 'Household details have changed' : 'Saved decision needs attention'}</h2>
           <p className="text-sm text-muted-foreground">{outdatedReview
-            ? 'The household record changed after this request was submitted. Reject the outdated request and ask the household to send a new one.'
+            ? 'The household record changed after this request was submitted. Reject this request and ask the household to send a new one.'
             : selectedWorkflow?.message || 'Check the current request and clear the saved decision before continuing.'}</p>
           {(outdatedReview || selectedWorkflow?.id) && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button size="sm" variant="outline" disabled={processing}>{outdatedReview ? 'Reject outdated request' : 'Clear saved decision'}</Button>
+                <Button size="sm" variant="outline" disabled={processing}>{outdatedReview ? 'Reject request' : 'Clear saved decision'}</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>{outdatedReview ? 'Reject this outdated request?' : 'Clear the saved decision?'}</AlertDialogTitle>
+                  <AlertDialogTitle>{outdatedReview ? 'Reject this request?' : 'Clear the saved decision?'}</AlertDialogTitle>
                   <AlertDialogDescription>{outdatedReview
                     ? 'This closes the request as rejected and keeps the current household details. Ask the household to send a new request.'
                     : 'This removes the decision saved on this desktop. You can review the request again if it is still pending.'}</AlertDialogDescription>
@@ -954,17 +1001,19 @@ export default function UpdateRequestsReview() {
                     </CardHeader>
                   </Card>
 
+                  <RequestOverview details={selectedDetails} onViewMember={viewMemberChange} dateLabel={dateLabel} />
+
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
                     <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant={reviewSection === 'household' ? 'default' : 'outline'} onClick={() => setReviewSection('household')}>Household changes</Button><Button type="button" size="sm" variant={reviewSection === 'members' ? 'default' : 'outline'} onClick={() => setReviewSection('members')}>Family members</Button></div>
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={showUnchanged} onChange={event => { setShowUnchanged(event.target.checked); setFieldPage(1); }} />Show unchanged details</label>
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={showUnchanged} onChange={event => { setShowUnchanged(event.target.checked); setFieldPage(1); setMemberPage(1); setMemberFieldPage(1); }} />Show unchanged details</label>
                   </div>
                   {/* Side-by-Side Table Header */}
-                  <div className="hidden grid-cols-12 gap-4 bg-muted/60 md:grid p-3 rounded-lg font-bold text-sm text-muted-foreground uppercase tracking-wider">
+                  {reviewSection === 'household' && <div className="hidden grid-cols-12 gap-4 bg-muted/60 md:grid p-3 rounded-lg font-bold text-sm text-muted-foreground uppercase tracking-wider">
                     <div className="col-span-3">Field Name</div>
                     <div className="col-span-3 text-amber-700 dark:text-amber-400">Current (Old) Data</div>
                     <div className="col-span-4 text-primary">Requested (New) Data</div>
                     <div className="col-span-2 text-center">{canReview ? 'Action' : 'Decision'}</div>
-                  </div>
+                  </div>}
 
                   {/* Fields Rows */}
                   <div className="space-y-3">
@@ -991,18 +1040,13 @@ export default function UpdateRequestsReview() {
                               }`}
                             >
                               <CardContent className="p-4 space-y-4">
-                                <div className="flex items-center justify-between pb-3 border-b">
+                                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b">
                                   <div className="flex items-center gap-2">
                                     <Users className="w-5 h-5 text-primary" />
                                     <span className="font-bold text-base">{label}</span>
-                                    {isChanged && (
-                                      <Badge variant="secondary" className="text-[9px] bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-                                        Members Modified
-                                      </Badge>
-                                    )}
                                   </div>
 
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
                                     {canReview && isChanged ? (
                                       <>
                                         <Button

@@ -16,6 +16,7 @@ test('actual spouse and demise deltas select their appropriate review lists', as
   assert.equal(requestReviewKind({oldData:{members:[member]},newData:{members:[deceased]}}),'DEATH_CERTIFICATE');
   assert.equal(requestReviewKind({oldData:{members:[deceased]},newData:{members:[{...deceased,occupation:'Teacher'}]}}),'PROFILE_UPDATES');
   assert.equal(requestReviewKind({newData:{requestType:'DEMISE_REPORT'}}),'DEATH_CERTIFICATE');
+  assert.equal(requestReviewKind({newData:{members:[null,{...member,maritalStatus:'Married',spouseDetails:[{fullName:'Spouse'}]}]}}),'MARRIAGE_REGISTRATION');
 });
 test('changed fields ignore metadata and compare structured values accurately', async () => {
   const { changedRequestFields,previousRequestMember } = await helpers();
@@ -60,6 +61,66 @@ test('indexed searches preserve category/status matches without reading member s
   const refreshed={...profile,status:'Approved',houseOwnerName:'Updated household'};
   assert.deepEqual(filterReviewIndex(indexReviewRequests([refreshed]),'updated','Approved'),[refreshed]);
   assert.deepEqual(filterReviewIndex(indexReviewRequests([]),'anything'),[]);
+});
+
+test('a member addition exposes the submitted person even after an unchanged or reordered roster', async () => {
+  const { indexUpdateRequests, filterReviewIndex, requestMemberName } = await helpers();
+  const head = { _id: 'head', fullName: 'Unchanged Head' };
+  const sibling = { _id: 'sibling', fullName: 'Sibling' };
+  const child = { fullName: 'New Member', relationToOwner: 'Daughter' };
+  const request = {
+    _id: 'request', status: 'Pending', oldData: { houseAddress: 'Old', members: [head, sibling] },
+    newData: { houseAddress: 'New', members: [sibling, head, child] },
+  };
+  const { PROFILE_UPDATES: entries } = indexUpdateRequests([request]);
+  assert.deepEqual(entries[0].fields, ['houseAddress']);
+  assert.deepEqual(entries[0].members.map(member => [member.type, member.index, requestMemberName(member)]), [
+    ['added', 2, 'New Member'],
+  ]);
+  assert.deepEqual(filterReviewIndex(entries, 'new member', 'Pending'), [request]);
+  assert.deepEqual(filterReviewIndex(entries, 'unchanged head'), []);
+});
+
+test('marriage details identify the registrant and the submitted spouse in a legacy full roster', async () => {
+  const { indexUpdateRequests, filterReviewIndex, requestMemberName } = await helpers();
+  const existingSpouse = { fullName: 'Prior spouse', marriageDate: '2015-03-04', idDocUrl: 'previous.pdf' };
+  const head = { _id: 'head', fullName: 'Household head', spouseDetails: [existingSpouse] };
+  const registrant = { _id: 'person', fullName: 'Marriage Registrant', maritalStatus: 'Married', spouseDetails: existingSpouse };
+  const newSpouse = { fullName: 'Submitted Spouse', marriageDate: '2026-11-16', idDocUrl: 'private-document.pdf' };
+  const request = {
+    _id: 'registration', status: 'Approved', oldData: { members: [head, registrant] },
+    newData: { members: [head, { ...registrant, spouseDetails: [existingSpouse, newSpouse] }] },
+  };
+  const { MARRIAGE_REGISTRATION: entries } = indexUpdateRequests([request]);
+  const [subject] = entries[0].members;
+  assert.equal(subject.type, 'marriage');
+  assert.equal(subject.index, 1);
+  assert.equal(requestMemberName(subject), 'Marriage Registrant');
+  assert.deepEqual(subject.spouses, [newSpouse]);
+  assert.deepEqual(filterReviewIndex(entries, 'registrant submitted spouse', 'Approved'), [request]);
+  assert.deepEqual(filterReviewIndex(entries, 'prior spouse'), []);
+  assert.deepEqual(filterReviewIndex(entries, 'private-document'), []);
+});
+
+test('removed members retain their earlier identity and have no editable roster index', async () => {
+  const { compareRequestMembers, requestMemberName } = await helpers();
+  const first = { _id: 'first', fullName: 'Removed Person' };
+  const second = { _id: 'second', fullName: 'Remaining Person', occupation: 'Student' };
+  const comparisons = compareRequestMembers({
+    oldData: { members: [first, second] },
+    newData: { members: [{ ...second, occupation: 'Teacher' }] },
+  });
+  assert.deepEqual(comparisons.map(member => [member.type, member.index, requestMemberName(member)]), [
+    ['updated', 0, 'Remaining Person'], ['removed', null, 'Removed Person'],
+  ]);
+});
+
+test('an added member cannot take the identity of a later roster entry with the same name', async () => {
+  const { compareRequestMembers } = await helpers();
+  const existing = { _id: 'member', fullName: 'Shared Name' };
+  const added = { fullName: 'Shared Name', relationToOwner: 'Child' };
+  const members = compareRequestMembers({ oldData: { members: [existing] }, newData: { members: [added, existing] } });
+  assert.deepEqual(members.map(member => member.type), ['added', 'unchanged']);
 });
 test('processed drafts display recorded outcomes without granting edit permission or inventing approvals', async () => {
   const { canReviewRequest,profileReviewDraft,profileDecisionLabel } = await helpers();

@@ -64,7 +64,7 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
   async function pending(scope) {return (await store.list(scope)).map(metaEntry);}
   async function cachedRead(scope,route) {try{return await store.cacheGet(scope,route);}catch(error){if(error.code==='OFFLINE_ROUTE_UNSUPPORTED') return null;throw error;}}
   async function metadata(active,source,cachedAt) {return {source,...(cachedAt?{cachedAt}:{}),pending:await pending(active.scope)};}
-  async function changed() {try{notify(await status());}catch{notify({online,syncing,lastError,pending:[]});}}
+  async function changed(details = {}) {try{notify({...await status(),...details});}catch{notify({online,syncing,lastError,pending:[],...details});}}
   async function status() {
     let entries=[];
     try {const active=await current();const verified=await getVerifiedSession();if(verified?.tokenDigest===active.tokenDigest && verified.baseUrl===baseUrl) entries=await pending({accountId:verified.accountId,baseUrl});}catch{}
@@ -101,7 +101,7 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
         intent=await store.enqueue(active.scope,{method,route,body,guard:{expectedStatus:'Pending',expectedUpdatedAt:body.expectedUpdatedAt}});
         writing.add(intent.id);
       }
-      if(method==='GET' && online===false) {
+      if(method==='GET' && online===false && input.forceNetwork !== true) {
         const cached=await cachedRead(active.scope,route);
         if(cached) return {status:200,data:{...cached.payload,offline:await metadata(active,'cache',cached.cachedAt)}};
       }
@@ -112,7 +112,7 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
         online=false;lastError=`Cannot reach ${new URL(baseUrl).host}. Saved data is available below.`;
         if(!await stillCurrent(active)) return errorResult(401,'The signed-in account changed.');
         if(method==='GET') {
-          if (previouslyOnline !== false) await changed();
+          if (previouslyOnline !== false) await changed({ connectionOnly: true });
           const cached=await cachedRead(active.scope,route);
           if(cached) return {status:200,data:{...cached.payload,offline:await metadata(active,'cache',cached.cachedAt)}};
           return errorResult(503,`No saved data is available yet. Connect to the configured API at ${baseUrl} and refresh once.`, 'OFFLINE_CACHE_MISS');
@@ -156,6 +156,7 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
           response.data = saved.payload;
         } catch(error){if(error.code!=='OFFLINE_ROUTE_UNSUPPORTED') lastError='Live data loaded, but it could not be saved offline. Check available disk space.';}
       }
+      if (method === 'GET' && previouslyOnline === false && online === true) await changed({ connectionOnly: true });
       if(response.data && typeof response.data==='object') response.data.offline=await metadata(active,'network');
       return response;
     } catch(error) {
@@ -166,7 +167,7 @@ function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSess
   }
   async function request(input) {
     // Identical concurrent reads/taps share a request; each decision gets one durable ID.
-    const key=JSON.stringify([await getToken(),input.route,input.method||'GET',input.body]);
+    const key=JSON.stringify([await getToken(),input.route,input.method||'GET',input.body,input.forceNetwork === true]);
     if(inFlight.has(key)) return inFlight.get(key);
     const operation=perform(input).finally(()=>inFlight.delete(key));inFlight.set(key,operation);return operation;
   }

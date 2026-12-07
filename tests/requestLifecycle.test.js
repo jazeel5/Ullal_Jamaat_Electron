@@ -16,6 +16,24 @@ test('one unavailable review module does not hide the other submitted requests',
   assert.deepEqual(loaded.errors, ['Assistance: Temporarily unavailable']);
 });
 
+test('household requests are ready to render before a slow unrelated module finishes', async () => {
+  const { loadReviewInbox } = await helpers();
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const profile = [{ _id: 'profile', status: 'Pending' }];
+  const events = [];
+  const loading = loadReviewInbox({ Updates: () => profile, Assistance: () => delayed },
+    (name, result) => events.push([name, result]));
+  await new Promise(resolve => setImmediate(resolve));
+  try {
+    assert.deepEqual(events, [['Updates', { records: profile }]]);
+  } finally {
+    release([]);
+  }
+  await loading;
+  assert.deepEqual(events[1], ['Assistance', { records: [] }]);
+});
+
 test('a stale review conflict refreshes before returning and retains the server explanation', async () => {
   const { readReviewResponse, refreshReviewConflict } = await helpers();
   let error, refreshed = 0;

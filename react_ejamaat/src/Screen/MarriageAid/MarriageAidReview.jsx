@@ -13,6 +13,7 @@ import DocumentPreviewDialog from '../../components/DocumentPreviewDialog';
 import { fetchMarriageAidRequests, formatAidMoney, submitAidDecision } from '../../lib/marriageAidReview';
 import { matchesRequestSearch, paginateItems } from '../../lib/requestPagination';
 import { applyReviewRecord, refreshReviewConflict } from '../../lib/requestLifecycle';
+import { apiFetch } from '../../lib/apiClient';
 
 const dateLabel = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleDateString('en-IN', {day:'numeric',month:'short',year:'numeric'}) : 'Not recorded';
 
@@ -37,13 +38,14 @@ export default function MarriageAidReview() {
   const [preview, setPreview] = useState(null);
   const fetchRevision = useRef(0);
   const inFlight = useRef(false);
-  const fetchRequests = useCallback(async ({ background = false } = {}) => {
+  const fetchRequests = useCallback(async ({ background = false, live = !background } = {}) => {
     const revision = ++fetchRevision.current;
     if (!background) setRefreshing(true);
     setLoadError('');
     try {
       let metadata;
-      const items = await fetchMarriageAidRequests(undefined,value => { metadata = value; });
+      const read = route => apiFetch(route, live ? { cache: 'reload' } : undefined);
+      const items = await fetchMarriageAidRequests(read, value => { metadata = value; });
       if (fetchRevision.current === revision) {
         setOfflineMetadata(metadata);
         setRequests(items);
@@ -63,9 +65,15 @@ export default function MarriageAidReview() {
     const onSyncChange = event => {
       if (!inFlight.current && !event.detail?.syncing) fetchRequests({ background: true });
     };
+    const onOnline = () => { if (!inFlight.current) fetchRequests({ background: true, live: true }); };
     fetchRequests();
     window.addEventListener(workflowEvent,onSyncChange);
-    return () => { revision.current++; window.removeEventListener(workflowEvent,onSyncChange); };
+    window.addEventListener('online', onOnline);
+    return () => {
+      revision.current++;
+      window.removeEventListener(workflowEvent, onSyncChange);
+      window.removeEventListener('online', onOnline);
+    };
   }, [fetchRequests]);
   const filteredRequests = useMemo(() => requests.filter(request => (filterStatus === 'ALL' || request.status === filterStatus) && matchesRequestSearch(request, search)), [requests, filterStatus, search]);
   const pagination = paginateItems(filteredRequests, page, pageSize);

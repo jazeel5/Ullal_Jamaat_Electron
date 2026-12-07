@@ -19,7 +19,12 @@ export async function apiFetch(route, options = {}) {
     const target = new URL(apiUrl(route));
     const relative = target.pathname.replace(/^\/api(?=\/|$)/, '') + target.search;
     if (options.signal?.aborted) throw new DOMException('The request was cancelled.', 'AbortError');
-    const result = await window.requestWorkflows.request({route:relative,method:options.method || 'GET',body:options.body});
+    const result = await window.requestWorkflows.request({
+      route: relative,
+      method: options.method || 'GET',
+      body: options.body,
+      ...(options.cache === 'reload' ? { forceNetwork: true } : {}),
+    });
     if (options.signal?.aborted) throw new DOMException('The request was cancelled.', 'AbortError');
     return new Response(JSON.stringify(result.data),{status:result.status,headers:{'Content-Type':'application/json'}});
   }

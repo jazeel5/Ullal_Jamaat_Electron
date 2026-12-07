@@ -54,7 +54,7 @@ export const AuthProvider = ({ children }) => {
     const accept = state => {
       if(!active || !state) return;
       setWorkflowState(state);
-      window.dispatchEvent(new CustomEvent('offline-data-changed', { detail: state }));
+      if (!state.connectionOnly) window.dispatchEvent(new CustomEvent('offline-data-changed', { detail: state }));
     };
     window.requestWorkflows.status().then(accept).catch(()=>{});
     const remove=window.requestWorkflows.onState(accept);

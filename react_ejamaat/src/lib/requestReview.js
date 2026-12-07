@@ -1,4 +1,4 @@
-import { matchesSearchTerms, searchTerms } from './recordSearch.js';
+import { matchesSearchTerms, normalizeSearch, searchTerms } from './recordSearch.js';
 import { requestSearchValues } from './requestPagination.js';
 import { recordWorkflow } from './offlineWorkflow.js';
 
@@ -29,6 +29,55 @@ function normalized(value) {
   return typeof value === 'string' ? value.trim() : value ?? '';
 }
 const changed = (left, right) => JSON.stringify(normalized(left)) !== JSON.stringify(normalized(right));
+
+const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
+export function requestSpouses(member) {
+  const spouses = member?.spouseDetails;
+  return Array.isArray(spouses) ? spouses.filter(isRecord) : isRecord(spouses) ? [spouses] : [];
+}
+
+export function compareRequestMembers(request) {
+  const submitted = request?.newData?.members;
+  if (!Array.isArray(submitted)) return [];
+  const baseline = request.oldData?.members;
+  const previousMembers = Array.isArray(baseline) ? baseline.filter(isRecord) : [];
+  const remaining = new Set(previousMembers);
+  const submittedIds = new Set(submitted.map(memberId).filter(Boolean));
+  const legacyCandidates = previousMembers.map(member => submittedIds.has(memberId(member)) ? null : member);
+  const comparisons = [];
+
+  for (const [index, member] of submitted.entries()) {
+    if (!isRecord(member)) continue;
+    const matches = memberId(member) ? previousMembers : legacyCandidates;
+    const match = previousRequestMember(matches, member, index);
+    const previous = remaining.has(match) ? match : undefined;
+    remaining.delete(previous);
+    const olderSpouses = requestSpouses(previous);
+    const spouses = requestSpouses(member).filter(spouse => {
+      const matchIndex = olderSpouses.findIndex(old => !changed(old, spouse));
+      if (matchIndex === -1) return true;
+      olderSpouses.splice(matchIndex, 1);
+      return false;
+    });
+    const marriage = spouses.length > 0 ||
+      (Boolean(previous) && previous.maritalStatus !== 'Married' && member.maritalStatus === 'Married') ||
+      Boolean(member.marriageCertificateDoc && changed(previous?.marriageCertificateDoc, member.marriageCertificateDoc));
+    const demise = (member.status === 'Deceased' && previous?.status !== 'Deceased') ||
+      (member.deathCertificateDoc && changed(previous?.deathCertificateDoc, member.deathCertificateDoc)) ||
+      (member.dateOfDeath && changed(previous?.dateOfDeath, member.dateOfDeath));
+    const type = !previous && baseline !== undefined ? 'added' : marriage ? 'marriage' : demise ? 'demise'
+      : changed(previous, member) ? 'updated' : 'unchanged';
+    comparisons.push({ index, member, previous, type, spouses, marriage, demise });
+  }
+
+  for (const previous of remaining) {
+    comparisons.push({ index: null, previous, type: 'removed', spouses: [] });
+  }
+  return comparisons;
+}
+
+export const requestMemberName = ({ member, previous }) => member?.fullName || previous?.fullName || 'Unnamed member';
+
 export function changedRequestFields(request) {
   return Object.keys(request?.newData || {}).filter(field => field !== 'requestType' && changed(request?.oldData?.[field], request.newData[field]));
 }
@@ -68,25 +117,14 @@ export function profileDecisionLabel(request, field) {
   if (choice === false || (choice === undefined && request?.status === 'Rejected')) return 'Rejected';
   return 'Reviewed';
 }
-export function requestReviewKind(request) {
+export function requestReviewKind(request, comparisons) {
   const explicit = request?.requestType || request?.newData?.requestType;
   if (['DEMISE_REPORT', 'DEATH_NOTIFICATION'].includes(explicit)) return 'DEATH_CERTIFICATE';
   if (explicit === 'MARRIAGE_REGISTRATION') return 'MARRIAGE_REGISTRATION';
   if (explicit === 'PROFILE_UPDATE') return 'PROFILE_UPDATES';
-  const newMembers = Array.isArray(request?.newData?.members) ? request.newData.members : [];
-  const oldMembers = Array.isArray(request?.oldData?.members) ? request.oldData.members : [];
-  let demise = false;
-  for (const [index, member] of newMembers.entries()) {
-    const previous = previousRequestMember(oldMembers, member, index);
-    const spouses = Array.isArray(member.spouseDetails) ? member.spouseDetails : [];
-    if ((spouses.length > 0 && changed(previous?.spouseDetails || [], spouses)) ||
-      (previous && previous.maritalStatus !== 'Married' && member.maritalStatus === 'Married') ||
-      (member.marriageCertificateDoc && changed(previous?.marriageCertificateDoc, member.marriageCertificateDoc))) return 'MARRIAGE_REGISTRATION';
-    if ((member.status === 'Deceased' && previous?.status !== 'Deceased') ||
-      (member.deathCertificateDoc && changed(previous?.deathCertificateDoc, member.deathCertificateDoc)) ||
-      (member.dateOfDeath && changed(previous?.dateOfDeath, member.dateOfDeath))) demise = true;
-  }
-  return demise ? 'DEATH_CERTIFICATE' : 'PROFILE_UPDATES';
+  const members = comparisons ?? compareRequestMembers(request);
+  if (members.some(member => member.marriage)) return 'MARRIAGE_REGISTRATION';
+  return members.some(member => member.demise) ? 'DEATH_CERTIFICATE' : 'PROFILE_UPDATES';
 }
 
 export function requestsForReviewTab(tab, updates = [], aid = []) {
@@ -107,7 +145,19 @@ export function indexReviewRequests(requests = []) {
 // snapshots again for each search, page change, or dialog input update.
 export function indexUpdateRequests(requests = []) {
   const groups = { PROFILE_UPDATES: [], MARRIAGE_REGISTRATION: [], DEATH_CERTIFICATE: [] };
-  for (const entry of indexReviewRequests(requests)) groups[requestReviewKind(entry.request)].push(entry);
+  for (const entry of indexReviewRequests(requests)) {
+    const { request } = entry;
+    const comparisons = compareRequestMembers(request);
+    const kind = requestReviewKind(request, comparisons);
+    // A registration can use a full roster snapshot with the registrant anywhere in it.
+    const affected = comparisons.filter(member => member.type !== 'unchanged');
+    const members = kind === 'MARRIAGE_REGISTRATION'
+      ? [...affected.filter(member => member.marriage), ...affected.filter(member => !member.marriage)]
+      : affected;
+    const fields = profileReviewFields(request).filter(field => field !== 'members' && changed(request.oldData?.[field], request.newData[field]));
+    const names = members.flatMap(member => [requestMemberName(member), ...member.spouses.map(spouse => spouse.fullName)]);
+    groups[kind].push({ ...entry, fields, members, comparisons, searchValues: [...entry.searchValues, ...names.map(normalizeSearch)] });
+  }
   return groups;
 }
 

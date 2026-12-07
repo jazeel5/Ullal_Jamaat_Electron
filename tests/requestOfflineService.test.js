@@ -50,6 +50,23 @@ test('network inbox reads persist and reopen from disk offline without changing 
  const cached=await reopened.request({route:'/user/update-requests'});
  assert.equal(cached.data.offline.source,'cache');assert.equal(cached.data.requests[0].status,'Pending');
 });
+test('Refresh retrieves new requests after a drop and falls back to the saved inbox while disconnected', async t => {
+ const { state, service } = await fixture(t);
+ const route = '/user/update-requests';
+ await service.request({ route });
+ state.offline = true;
+ assert.equal((await service.request({ route, forceNetwork: true })).data.offline.source, 'cache');
+ assert.equal((await service.status()).online, false);
+ state.record = { ...initial(), _id: '100000000000000000000002' };
+ state.offline = false;
+ const cachedRead = service.request({ route });
+ const liveRead = service.request({ route, forceNetwork: true });
+ assert.equal((await cachedRead).data.requests[0]._id, id);
+ const live = await liveRead;
+ assert.equal(live.data.offline.source, 'network');
+ assert.equal(live.data.requests[0]._id, state.record._id);
+ assert.equal((await service.status()).online, true);
+});
 test('offline decisions survive a service restart then synchronize exactly once with the stable ID',async t=>{
  const {state,service,options,storage}=await fixture(t);
  await service.request({route:'/user/update-requests'});state.offline=true;

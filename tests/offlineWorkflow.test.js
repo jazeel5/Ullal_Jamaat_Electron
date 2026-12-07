@@ -50,7 +50,7 @@ test('new and previously saved outdated decisions are recognized and scoped to t
   assert.equal(tasks.length, 2);
   assert.ok(tasks.every(needsWorkflowReview));
   for (const _id of ['marriage', 'legacy']) {
-    assert.equal(recordWorkflow({ _id }, { pending }).label, 'Outdated request');
+    assert.equal(recordWorkflow({ _id }, { pending }).label, 'Household changed');
   }
   assert.equal(recordWorkflow({ _id: 'profile' }, { pending }).label, 'Awaiting sync');
 });
