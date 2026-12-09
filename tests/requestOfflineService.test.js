@@ -27,7 +27,7 @@ async function fixture(t){
   const body=JSON.parse(options.body);state.posts.push(body);
   if(state.record.clientDecisionId===body.clientDecisionId)return {status:200,json:async()=>({success:true,replayed:true})};
   if(state.record.status!=='Pending'||state.record.updatedAt!==body.expectedUpdatedAt)return {status:409,json:async()=>({success:false,message:'Another administrator reviewed this request.'})};
-  if(state.outdatedHousehold)return {status:409,json:async()=>({success:false,code:'HOUSEHOLD_REVIEW_OUTDATED',message:'The household record has changed.'})};
+  if(state.reviewConflict)return {status:409,json:async()=>({success:false,code:state.reviewConflict,message:'This request cannot be approved.'})};
   state.record={...state.record,status:'Approved',updatedAt:'2026-11-17T06:00:00.000Z',clientDecisionId:body.clientDecisionId};
   if(state.failAfterAccept){state.failAfterAccept=false;throw Error('Response lost');}
   return {status:200,json:async()=>({success:true,updateRequest:state.record})};
@@ -118,22 +118,24 @@ test('changed request timestamps produce a preserved conflict and no remote writ
  state.record={...state.record,updatedAt:'2026-11-17T05:30:00.000Z'};state.offline=false;
  await service.sync();assert.equal(state.posts.length,0);assert.equal((await service.status()).pending[0].status,'conflict');
 });
-test('replay keeps the outdated-household code on disk and leaves the decision for staff to resolve', async t => {
- const { state, service, options } = await fixture(t);
- await service.request({ route: '/user/update-requests' });
- state.offline = true;
- assert.equal((await decide(service)).status, 202);
- state.offline = false;
- state.outdatedHousehold = true;
- await service.sync();
- const reopened = createRequestOfflineService(options);
- const [decision] = (await reopened.status()).pending;
- assert.equal(decision.status, 'conflict');
- assert.equal(decision.code, 'HOUSEHOLD_REVIEW_OUTDATED');
- await reopened.sync();
- assert.equal(state.posts.length, 1);
- assert.equal(state.record.status, 'Pending');
-});
+for (const code of ['HOUSEHOLD_REVIEW_OUTDATED', 'DUPLICATE_MARRIAGE_REGISTRATION']) {
+ test(`replay keeps ${code} on disk and leaves the decision for staff to resolve`, async t => {
+  const { state, service, options } = await fixture(t);
+  await service.request({ route: '/user/update-requests' });
+  state.offline = true;
+  assert.equal((await decide(service)).status, 202);
+  state.offline = false;
+  state.reviewConflict = code;
+  await service.sync();
+  const reopened = createRequestOfflineService(options);
+  const [decision] = (await reopened.status()).pending;
+  assert.equal(decision.status, 'conflict');
+  assert.equal(decision.code, code);
+  await reopened.sync();
+  assert.equal(state.posts.length, 1);
+  assert.equal(state.record.status, 'Pending');
+ });
+}
 test('another administrator decision is never overwritten by a queued action',async t=>{
  const {state,service}=await fixture(t);await service.request({route:'/user/update-requests'});state.offline=true;await decide(service);
  state.record={...state.record,status:'Rejected'};state.offline=false;await service.sync();

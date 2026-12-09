@@ -4,11 +4,12 @@ import DocumentPreviewDialog from '../../components/DocumentPreviewDialog';
 import { fetchMarriageAidRequests, submitAidDecision } from '../../lib/marriageAidReview';
 import RequestPagination from './RequestPagination';
 import OfflineWorkflowNotice, { OfflineWorkflowBadge } from './OfflineWorkflowNotice';
-import { addQueuedWorkflow, canChangeWorkflowRecord, isOutdatedHouseholdReview, isQueuedResponse, needsWorkflowReview, recordWorkflow, workflowEvent } from '../../lib/offlineWorkflow';
+import { addQueuedWorkflow, canChangeWorkflowRecord, isDuplicateMarriageReview, isOutdatedHouseholdReview, isQueuedResponse, needsWorkflowReview, recordWorkflow, workflowEvent } from '../../lib/offlineWorkflow';
 import { paginateItems } from '../../lib/requestPagination';
 import { canReviewRequest, changedRequestFields, filterReviewIndex, indexReviewRequests, indexUpdateRequests, profileDecisionLabel, profileReviewDraft, profileReviewFields, requestMemberName, requestSpouses, requestsForReviewTab } from '../../lib/requestReview';
 import { applyReviewRecord, fetchProfileRequests, loadReviewInbox, readReviewResponse, refreshReviewConflict, submitDemiseDecision, submitProfileDecision } from '../../lib/requestLifecycle';
 import { apiFetch as fetch } from "../../lib/apiClient";
+import { useInboxActivity } from '../../lib/useRequestActivity';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useGlobalContext } from "../AuthContext";
 import {
@@ -160,12 +161,14 @@ export default function UpdateRequestsReview() {
   const [offlineMetadata, setOfflineMetadata] = useState({});
   const selectedModule = activeTab === 'MARRIAGE_AID' ? 'Assistance' : 'Updates';
   const selectedPrefix = activeTab === 'MARRIAGE_AID' ? '/marriage-aid/' : '/user/';
-  const [outdatedRequestId, setOutdatedRequestId] = useState(null);
+  const [reviewConflict, setReviewConflict] = useState(null);
   const selectedWorkflow = recordWorkflow(selectedRequest, offlineMetadata[selectedModule], selectedPrefix);
-  const outdatedReview = selectedRequest?.status === 'Pending' &&
-    (selectedRequest._id === outdatedRequestId || isOutdatedHouseholdReview(selectedWorkflow));
-  const resolveReview = outdatedReview || needsWorkflowReview(selectedWorkflow);
-  const canReview = canReviewRequest(selectedRequest) && !selectedWorkflow && !outdatedReview;
+  const conflict = selectedRequest?._id === reviewConflict?.requestId ? reviewConflict : selectedWorkflow;
+  const duplicateReview = selectedRequest?.status === 'Pending' && isDuplicateMarriageReview(conflict);
+  const outdatedReview = selectedRequest?.status === 'Pending' && isOutdatedHouseholdReview(conflict);
+  const mustRejectReview = duplicateReview || outdatedReview;
+  const resolveReview = mustRejectReview || needsWorkflowReview(selectedWorkflow);
+  const canReview = canReviewRequest(selectedRequest) && !selectedWorkflow && !mustRejectReview;
   const selectedChangedFields = useMemo(() => new Set(changedRequestFields(selectedRequest)), [selectedRequest]);
   const [detailOpen, setDetailOpen] = useState(false);
   const [demiseReview, setDemiseReview] = useState(null);
@@ -220,10 +223,12 @@ export default function UpdateRequestsReview() {
   const loading = inboxResults[selectedModule] === undefined && (!showingDemise || inboxResults.Demise === undefined);
   const inboxError = [inboxResults[selectedModule], showingDemise && inboxResults.Demise].filter(Boolean).join(' ');
 
-  const fetchAllSubmissions = useCallback(async ({ background = false, live = !background } = {}) => {
-    const revision = ++fetchRevision.current;
-    if (!background) setRefreshing(true);
-    setLoadError('');
+  const fetchAllSubmissions = useCallback(async ({ background = false, live = !background, modules } = {}) => {
+    const revision = background ? null : ++fetchRevision.current;
+    if (!background) {
+      setRefreshing(true);
+      setLoadError('');
+    }
     let historyNotice = '';
     const metadata = {};
     const read = route => fetch(route, live ? { cache: 'reload' } : undefined);
@@ -234,11 +239,12 @@ export default function UpdateRequestsReview() {
       metadata.Demise = data.offline || null;
       return data[key];
     };
-    const loaders = {
+    const allLoaders = {
       Updates: () => fetchProfileRequests(read, warning => { historyNotice = warning; }, value => { metadata.Updates = value; }),
       Assistance: () => fetchMarriageAidRequests(read, value => { metadata.Assistance = value; }),
       Demise: () => loadList('/demise-report/all', 'reports'),
     };
+    const loaders = modules ? Object.fromEntries(Object.entries(allLoaders).filter(([module]) => modules.includes(module))) : allLoaders;
     const revisions = Object.fromEntries(Object.keys(loaders).map(module => [module, ++listRevisions.current[module]]));
     await loadReviewInbox(loaders, (module, { records, error }) => {
       if (listRevisions.current[module] !== revisions[module]) return;
@@ -264,6 +270,8 @@ export default function UpdateRequestsReview() {
     });
     if (fetchRevision.current === revision) setRefreshing(false);
   }, []);
+  const reloadChangedSubmissions = useCallback(modules => fetchAllSubmissions({ background: true, live: true, modules }), [fetchAllSubmissions]);
+  useInboxActivity(reloadChangedSubmissions, aidDecisionInFlight, processing);
 
   useEffect(() => {
     const revision = fetchRevision;
@@ -416,35 +424,35 @@ export default function UpdateRequestsReview() {
     }));
   };
 
-  const handleSaveDecisions = async (rejectOutdated = false) => {
-    if (aidDecisionInFlight.current || (rejectOutdated ? !outdatedReview : !canReview)) return;
+  const handleSaveDecisions = async (rejectConflict = false) => {
+    if (aidDecisionInFlight.current || (rejectConflict ? !mustRejectReview : !canReview)) return;
     startDecision('Updates'); setReviewError('');
     try {
-      if (rejectOutdated && selectedWorkflow?.id) {
+      if (rejectConflict && selectedWorkflow?.id) {
         await discardRequestWorkflow(selectedWorkflow.id);
-        setOutdatedRequestId(selectedRequest._id);
+        setReviewConflict({ requestId: selectedRequest._id, code: conflict.code, message: conflict.message });
       }
-      const decisions = rejectOutdated
+      const decisions = rejectConflict
         ? Object.fromEntries(profileReviewFields(selectedRequest).map(field => [field, false]))
         : approvedFields;
-      const result = await submitProfileDecision(selectedRequest, decisions, rejectOutdated ? selectedRequest.newData : editedData, fetch);
-      setOutdatedRequestId(null);
+      const result = await submitProfileDecision(selectedRequest, decisions, rejectConflict ? selectedRequest.newData : editedData, fetch);
+      setReviewConflict(null);
       if (isQueuedResponse(result)) {
         setOfflineMetadata(previous => ({...previous,Updates:addQueuedWorkflow(previous.Updates,result,{resourceId:selectedRequest._id,route:`/user/process-update-request/${selectedRequest._id}`})}));
         setDetailOpen(false);
-        setSuccessMessage(rejectOutdated ? 'Rejection saved on this desktop. Sync it before asking the household to resubmit.' : 'Your decisions are saved on this desktop and are awaiting sync.');
+        setSuccessMessage(outdatedReview ? 'Rejection saved on this desktop. Sync it before asking the household to resubmit.' : rejectConflict ? 'Rejection saved on this desktop and awaiting sync.' : 'Your decisions are saved on this desktop and are awaiting sync.');
         return;
       }
       setDetailOpen(false);
       applyConfirmedDecision('Updates', result, result.updateRequest, setUpdateRequests);
       setSuccessMessage(result.updateRequest?.status === 'Rejected'
-        ? rejectOutdated ? 'Request rejected. Ask the household to submit the change again.' : 'Request rejected.'
+        ? outdatedReview ? 'Request rejected. Ask the household to submit the change again.' : 'Request rejected.'
         : 'Request processed. Approved changes have been saved.');
       if (Object.values(decisions).some(Boolean)) refreshHouseholdDirectory(result.user?._id || result.updateRequest?.user_id || selectedRequest.user_id);
     } catch (error) {
       if (error.offline) setOfflineMetadata(previous => ({ ...previous, Updates: error.offline }));
-      if (isOutdatedHouseholdReview(error)) {
-        setOutdatedRequestId(selectedRequest._id);
+      if (isOutdatedHouseholdReview(error) || isDuplicateMarriageReview(error)) {
+        setReviewConflict({ requestId: selectedRequest._id, code: error.code, message: error.message });
       } else {
         await refreshReviewConflict(error, () => fetchAllSubmissions({ background: true }));
         setReviewError(error.message || 'Could not connect. Please retry.');
@@ -468,7 +476,7 @@ export default function UpdateRequestsReview() {
 
   const requestAction = request => {
     const workflow = recordWorkflow(request, offlineMetadata[selectedModule], selectedPrefix);
-    if (needsWorkflowReview(workflow) || (request.status === 'Pending' && request._id === outdatedRequestId)) return 'Resolve';
+    if (needsWorkflowReview(workflow) || (request.status === 'Pending' && request._id === reviewConflict?.requestId)) return 'Resolve';
     return canReviewRequest(request) && !workflow ? 'Review' : 'View';
   };
 
@@ -915,26 +923,30 @@ export default function UpdateRequestsReview() {
     <Dialog open={detailOpen && !!selectedRequest} onOpenChange={open => { if (!processing) setDetailOpen(open); }}><DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"><DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6"><DialogTitle>{tabs.find(item => item[0] === activeTab)?.[1] || 'Review request'}</DialogTitle><DialogDescription>{resolveReview ? 'Review the issue with this request and choose how to proceed.' : canReview ? 'Review the requested changes before applying your decision.' : 'View submitted details and documents.'}</DialogDescription></DialogHeader><div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-6">
       {resolveReview && (
         <section aria-labelledby="request-resolution-title" className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
-          <h2 id="request-resolution-title" className="text-sm font-semibold">{outdatedReview ? 'Household details have changed' : 'Saved decision needs attention'}</h2>
-          <p className="text-sm text-muted-foreground">{outdatedReview
+          <h2 id="request-resolution-title" className="text-sm font-semibold">{duplicateReview ? 'Duplicate marriage registration' : outdatedReview ? 'Household details have changed' : 'Saved decision needs attention'}</h2>
+          <p className="text-sm text-muted-foreground">{duplicateReview
+            ? 'A marriage registration already exists for this member. Reject this duplicate to keep the existing registration.'
+            : outdatedReview
             ? 'The household record changed after this request was submitted. Reject this request and ask the household to send a new one.'
             : selectedWorkflow?.message || 'Check the current request and clear the saved decision before continuing.'}</p>
-          {(outdatedReview || selectedWorkflow?.id) && (
+          {(mustRejectReview || selectedWorkflow?.id) && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button size="sm" variant="outline" disabled={processing}>{outdatedReview ? 'Reject request' : 'Clear saved decision'}</Button>
+                <Button size="sm" variant="outline" disabled={processing}>{mustRejectReview ? 'Reject request' : 'Clear saved decision'}</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>{outdatedReview ? 'Reject this request?' : 'Clear the saved decision?'}</AlertDialogTitle>
-                  <AlertDialogDescription>{outdatedReview
+                  <AlertDialogTitle>{mustRejectReview ? 'Reject this request?' : 'Clear the saved decision?'}</AlertDialogTitle>
+                  <AlertDialogDescription>{duplicateReview
+                    ? 'This closes the duplicate request and keeps the existing marriage registration.'
+                    : outdatedReview
                     ? 'This closes the request as rejected and keeps the current household details. Ask the household to send a new request.'
                     : 'This removes the decision saved on this desktop. You can review the request again if it is still pending.'}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => outdatedReview ? handleSaveDecisions(true) : clearSavedDecision()}>
-                    {outdatedReview ? 'Reject request' : 'Clear decision'}
+                  <AlertDialogAction onClick={() => mustRejectReview ? handleSaveDecisions(true) : clearSavedDecision()}>
+                    {mustRejectReview ? 'Reject request' : 'Clear decision'}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>

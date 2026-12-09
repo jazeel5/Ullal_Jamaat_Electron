@@ -15,11 +15,11 @@ function ageRange(member, now) {
   const age = now.getUTCFullYear() - born.getUTCFullYear() - (now.getUTCMonth() < born.getUTCMonth() || (now.getUTCMonth() === born.getUTCMonth() && now.getUTCDate() < born.getUTCDate()) ? 1 : 0);
   return age <= 15 ? '0-15' : age <= 25 ? '16-25' : age <= 60 ? '26-60' : age <= 100 ? '61-100' : '101+';
 }
-function demographics(families, now) {
+export function demographics(families, now, getAgeRange = ageRange) {
   const members = families.flatMap(family => family.members || []);
   const ages = new Map();
   for (const member of members) {
-    const range = ageRange(member, now);
+    const range = getAgeRange(member, now);
     const key = JSON.stringify([member.gender ?? null, range]);
     const item = ages.get(key) || { gender: member.gender ?? null, ageRange: range, count: 0 };
     item.count++;

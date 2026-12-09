@@ -20,7 +20,7 @@ function relativeRoute(input, baseUrl) {
   return `${url.pathname.slice(base.pathname.replace(/\/$/,'').length)}${url.search}`;
 }
 const metaEntry = entry => ({ id:entry.id,route:entry.route,resourceId:entry.route.split('/').at(-1),status:entry.status,message:entry.error || '',createdAt:entry.createdAt,...(entry.errorCode ? {code:entry.errorCode} : {}) });
-const reviewErrorCode = data => data?.code === 'HOUSEHOLD_REVIEW_OUTDATED' ? {errorCode:data.code} : {};
+const reviewErrorCode = data => ['HOUSEHOLD_REVIEW_OUTDATED', 'DUPLICATE_MARRIAGE_REGISTRATION'].includes(data?.code) ? {errorCode:data.code} : {};
 
 function createRequestOfflineService({ baseUrl, store, getToken, getVerifiedSession, saveVerifiedSession, fetchImpl = globalThis.fetch, notify = () => {}, timeoutMs = 8000, writeTimeoutMs = 60000, uuid = randomUUID } = {}) {
   let online = null, syncing = false, syncPromise, lastError = '', sessionPromise;

@@ -12,6 +12,20 @@ contextBridge.exposeInMainWorld('requestWorkflows', {
   },
 });
 
+contextBridge.exposeInMainWorld('requestActivity', {
+  status: () => ipcRenderer.invoke('request-activity:status'),
+  onChange: callback => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('request-activity:changed', listener);
+    return () => ipcRenderer.removeListener('request-activity:changed', listener);
+  },
+  onOpenInbox: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('request-activity:open-inbox', listener);
+    return () => ipcRenderer.removeListener('request-activity:open-inbox', listener);
+  },
+});
+
 
 contextBridge.exposeInMainWorld("ipcRenderer", {
   send: (channel, data) => ipcRenderer.send(channel, data),

@@ -14,6 +14,7 @@ import { fetchMarriageAidRequests, formatAidMoney, submitAidDecision } from '../
 import { matchesRequestSearch, paginateItems } from '../../lib/requestPagination';
 import { applyReviewRecord, refreshReviewConflict } from '../../lib/requestLifecycle';
 import { apiFetch } from '../../lib/apiClient';
+import { useInboxActivity } from '../../lib/useRequestActivity';
 
 const dateLabel = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleDateString('en-IN', {day:'numeric',month:'short',year:'numeric'}) : 'Not recorded';
 
@@ -60,6 +61,9 @@ export default function MarriageAidReview() {
       }
     }
   }, []);
+  const reloadLiveRequests = useCallback(() => fetchRequests({ background: true, live: true }), [fetchRequests]);
+  useInboxActivity(reloadLiveRequests, inFlight, processing, 'Assistance');
+
   useEffect(() => {
     const revision = fetchRevision;
     const onSyncChange = event => {

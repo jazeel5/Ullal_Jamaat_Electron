@@ -4,7 +4,13 @@ const { Worker, isMainThread, workerData } = require('node:worker_threads');
 
 const rowId = row => String(row?._id ?? row?.familyData?._id ?? '');
 
-async function patchFile({ filename, householdId, rows }) {
+const replaceRows = (existing, id, rows) => {
+  const index = existing.findIndex(row => rowId(row) === id);
+  if (index === -1) return existing.concat(rows);
+  return existing.slice(0, index).concat(rows, existing.slice(index + 1).filter(row => rowId(row) !== id));
+};
+
+async function patchFile({ filename, householdId, rows, edit }) {
   let existing;
   try {
     existing = JSON.parse(await fs.readFile(filename, 'utf8'));
@@ -12,8 +18,26 @@ async function patchFile({ filename, householdId, rows }) {
     if (error.code === 'ENOENT') return;
     throw error;
   }
-  if (!Array.isArray(existing)) throw new Error('Invalid household directory cache.');
-  const updated = existing.filter(row => rowId(row) !== householdId).concat(rows);
+  let updated;
+  if (edit?.kind === 'mohalla') {
+    if (!Array.isArray(existing?.mohallaData)) throw new Error('Invalid mohalla directory cache.');
+    updated = {
+      ...existing,
+      ...edit.totals,
+      mohallaData: existing.mohallaData.map(row => rowId(row) !== edit.id ? row : {
+        ...row,
+        ...edit.changes,
+        ...(Array.isArray(row.familyDetail) ? {
+          familyDetail: replaceRows(row.familyDetail, householdId, [edit.household]),
+        } : {}),
+      }),
+    };
+  } else {
+    if (!Array.isArray(existing)) throw new Error('Invalid household directory cache.');
+    updated = edit?.kind === 'kariya'
+      ? existing.map(row => rowId(row) === edit.id ? { ...row, ...edit.changes } : row)
+      : replaceRows(existing, householdId, rows);
+  }
   const temporary = `${filename}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temporary, JSON.stringify(updated), { mode: 0o600 });
@@ -35,7 +59,7 @@ function patchReviewedHouseholdCache(data) {
     worker.once('error', reject);
     worker.once('exit', code => {
       if (code === 0) resolve();
-      else reject(new Error('The reviewed household could not be saved to the directory cache.'));
+      else reject(new Error('The household could not be saved to the directory cache.'));
     });
   });
 }

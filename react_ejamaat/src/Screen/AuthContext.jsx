@@ -4,6 +4,8 @@ import { apiFetch } from "../lib/apiClient";
 import { createBrowserBootstrapLoader, loadBrowserAdmin } from "../lib/browserBootstrap";
 import { clearClientSession } from "../lib/clientSession";
 import { replaceCachedHouseholdRows } from "../lib/clientHouseholdForm";
+import { applyEditedKariya, applyEditedMohalla, buildHouseholdEdit, findHouseholdDetail } from "../lib/householdEdit";
+import { useRequestActivity } from '../lib/useRequestActivity';
 import React, {
   createContext,
   useContext,
@@ -24,6 +26,7 @@ export const AuthProvider = ({ children }) => {
   const [admin, setAdmin] = useState(null);
   const [loading, setLoading] = useState(true); // Loading state to track login check
   const [isLoggedIn, setIsLoggedIn] = useState(false); // State to track login status
+  const requestCounts = useRequestActivity(isLoggedIn);
   const [isLoading, setIsLoading] = useState(true); // Track loading state
 
   const [folderPath, setfolderPath] = useState("");
@@ -70,10 +73,14 @@ export const AuthProvider = ({ children }) => {
     return () => window.removeEventListener("legacy-queue-changed", refresh);
   }, [isLoggedIn]);
   const browserLoader = useRef(null);
+  const directoryRevision = useRef(0);
+  const directorySnapshot = useRef(null);
+  directorySnapshot.current = { allfamily, allmohalla, allkariyas };
   const profileRevision = useRef(0);
   if (!browserLoader.current) browserLoader.current = createBrowserBootstrapLoader(apiFetch);
   const clearBrowserSession = token => {
     if (localStorage.getItem("Token") !== token) return;
+    directoryRevision.current++;
     localStorage.removeItem("Token");
     localStorage.removeItem("admin");
     setAdmin(null);
@@ -89,6 +96,7 @@ export const AuthProvider = ({ children }) => {
     ipcRenderer: window.ipcRenderer,
     clearState: () => {
       profileRevision.current++;
+      directoryRevision.current++;
       browserLoader.current = createBrowserBootstrapLoader(apiFetch);
       setAdmin(null);
       setAllFamily(null);
@@ -248,6 +256,8 @@ export const AuthProvider = ({ children }) => {
     setLoadingState,
     fromLocal = true
   ) => {
+    const revision = directoryRevision.current;
+    const commit = data => { if (directoryRevision.current === revision) setState(data); };
     if (typeof setLoadingState === "function") setLoadingState(true);
     try {
       let data = null;
@@ -270,12 +280,12 @@ export const AuthProvider = ({ children }) => {
       } else {
         await refreshDesktopDataset(apiMethod,
           method => withStartupTimeout(() => window.ipcRenderer.invoke(method),60000),
-          setState,
-          value => saveToFile(key,value),
+          commit,
+          value => { if (directoryRevision.current === revision) return saveToFile(key,value); },
         );
         return;
       }
-      setState(data);
+      commit(data);
     } catch (error) {
       console.error(`Error loading ${key}:`, error);
       throw error;
@@ -350,6 +360,33 @@ export const AuthProvider = ({ children }) => {
     );
   };
 
+  const commitHouseholdEdit = (saved, queued = false) => {
+    const { allfamily, allmohalla, allkariyas } = directorySnapshot.current;
+    const previous = findHouseholdDetail(allfamily, saved._id);
+    const edit = buildHouseholdEdit(saved, previous, allmohalla, allkariyas, Boolean(window.ipcRenderer));
+    directoryRevision.current++;
+    setAllFamily(rows => replaceCachedHouseholdRows(rows, edit.householdId, edit.family));
+    setPopulation(rows => replaceCachedHouseholdRows(rows, edit.householdId, edit.population));
+    setAllMohalla(dataset => applyEditedMohalla(dataset, edit));
+    setAllKariyas(dataset => applyEditedKariya(dataset, edit));
+    setShowToastMessage(queued ? 'Household saved on this desktop. It will sync when connected.' : 'Household updated.');
+    setShowToast(true);
+
+    if (!window.ipcRenderer) {
+      browserLoader.current = createBrowserBootstrapLoader(apiFetch);
+      return;
+    }
+    const token = localStorage.getItem('Token');
+    window.ipcRenderer.invoke('cache-edited-household', edit).catch(error => {
+      console.error('Could not update the offline household directory:', error);
+      if (localStorage.getItem('Token') !== token) return;
+      setShowToastMessage(queued
+        ? 'Household saved and queued. The offline directory could not be updated.'
+        : 'Household updated. The offline directory could not be updated.');
+      setShowToast(true);
+    });
+  };
+
   const refreshReviewedHousehold = async id => {
     if (!window.ipcRenderer) return loadFreshData();
     const householdId = String(id?._id ?? id ?? '');
@@ -410,13 +447,14 @@ export const AuthProvider = ({ children }) => {
 
   // Function to load one file locally or from server if missing locally
   const loadFile = async (fileName, apiEndpoint, setData, setLoading) => {
+    const revision = directoryRevision.current;
     setLoading?.(true);
     try {
       const files = await checkLocalFiles([fileName + ".json"]);
       const fileExists = files.some(file => file.fileName === fileName + ".json" && file.exists);
       if (fileExists) {
         const localData = await loadStoredData(fileName);
-        setData(localData);
+        if (directoryRevision.current === revision) setData(localData);
       } else {
         await loadData(fileName, apiEndpoint, setData, setLoading);
       }
@@ -433,13 +471,14 @@ export const AuthProvider = ({ children }) => {
       setShowToast(true);
       return;
     }
-    const localFamilyDetail = await loadStoredData("familyDetail");
+    const revision = directoryRevision.current;
+    const [localFamilyDetail, localKariyaDetail, localMohallaDetail, localPopulation] = await Promise.all([
+      loadStoredData("familyDetail"), loadStoredData("kariyaDetail"), loadStoredData("mohallaDetail"), loadStoredData("Population"),
+    ]);
+    if (directoryRevision.current !== revision) return;
     setAllFamily(localFamilyDetail);
-    const localKariyaDetail = await loadStoredData("kariyaDetail");
     setAllKariyas(localKariyaDetail);
-    const localMohallaDetail = await loadStoredData("mohallaDetail");
     setAllMohalla(localMohallaDetail);
-    const localPopulation = await loadStoredData("Population");
     setPopulation(localPopulation);
   };
   useEffect(() => {
@@ -645,8 +684,10 @@ export const AuthProvider = ({ children }) => {
         toastMessage,
         SyncData,
         loadFreshData,
+        commitHouseholdEdit,
         refreshReviewedHousehold,
         workflowState,
+        requestCounts,
         legacyQueue,
         manualSyncing,
         syncAll,

@@ -98,7 +98,10 @@ export function householdPopulationRows(familyData, members) {
 
 export function replaceCachedHouseholdRows(records, householdId, replacement) {
   const rows = Array.isArray(records) ? records : records ? [records] : [];
-  return [...rows.filter(row => String(row?._id ?? row?.familyData?._id) !== String(householdId)), ...replacement];
+  const matches = row => String(row?._id ?? row?.familyData?._id) === String(householdId);
+  const index = rows.findIndex(matches);
+  if (index === -1) return rows.concat(replacement);
+  return rows.slice(0, index).concat(replacement, rows.slice(index + 1).filter(row => !matches(row)));
 }
 
 export function cachedHouseholdMemberId(member, index) {

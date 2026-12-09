@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   ArrowLeft,
@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import DocumentPreviewDialog from "@/components/DocumentPreviewDialog";
 import { matchesSearchTerms, searchTerms } from "@/lib/recordSearch";
+import { findHouseholdDetail } from "@/lib/householdEdit";
 import { MemberCard } from "@/components/MemberCard";
 import { InfoSection } from "@/components/InfoSection";
 
@@ -82,30 +83,10 @@ export default function SingleFamily() {
   const location = useLocation();
   const { allfamily, isLoadingFamily } = useGlobalContext();
 
-  const [singleFamily, setSingleFamily] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [preview, setPreview] = useState(null);
-
-  // Fetch family data with multiple ID key checks & location.state fallback
-  useEffect(() => {
-    if (!family_id) return;
-
-    // Check location state first
-    if (location.state?.familyDetail) {
-      setSingleFamily(location.state.familyDetail);
-      return;
-    }
-
-    if (allfamily && Array.isArray(allfamily)) {
-      const matchingFamily = allfamily.find(
-        (family) =>
-          family?._id?.toString() === family_id?.toString() ||
-          family?.familyData?._id?.toString() === family_id?.toString() ||
-          family?.familyData?.form_no?.toString() === family_id?.toString()
-      );
-      setSingleFamily(matchingFamily || null);
-    }
-  }, [family_id, allfamily, location.state]);
+  const snapshot = location.state?.familyDetail;
+  const singleFamily = useMemo(() => findHouseholdDetail(allfamily, family_id, snapshot), [allfamily, family_id, snapshot]);
 
   // Handle image click
   const handleImageClick = useCallback(

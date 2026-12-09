@@ -342,6 +342,7 @@ export default function NavBar() {
     getStorageStats,
     isOnline,
     workflowState,
+    requestCounts,
     logout,
   } = useGlobalContext();
 
@@ -352,8 +353,6 @@ export default function NavBar() {
   const [storageStatsOpen, setStorageStatsOpen] = useState(false);
   const [storageStats, setStorageStats] = useState(null);
   const [isLoadingStats, setIsLoadingStats] = useState(false);
-  const [pendingUpdateCount, setPendingUpdateCount] = useState(0);
-  const [pendingAidCount, setPendingAidCount] = useState(0);
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 1024px)");
@@ -362,25 +361,7 @@ export default function NavBar() {
     return () => desktop.removeEventListener("change", closeDesktopMenu);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const refreshCount = async (url, update) => {
-      try {
-        const response = await fetch(url);
-        const data = await response.json();
-        if (active && data?.success) update(data.count || 0);
-      } catch {
-        // Keep the last successful count during a connection loss.
-      }
-    };
-    const refreshCounts = () => {
-      void refreshCount("http://localhost:5002/api/user/update-requests/count", setPendingUpdateCount);
-      void refreshCount("http://localhost:5002/api/marriage-aid/pending-count", setPendingAidCount);
-    };
-    refreshCounts();
-    const interval = setInterval(refreshCounts, 8000);
-    return () => { active = false; clearInterval(interval); };
-  }, [isOnline]);
+  useEffect(() => window.requestActivity?.onOpenInbox(() => navigate('/update-requests')), [navigate]);
 
   const handleLogout = async () => {
     const result = await logout();
@@ -420,13 +401,13 @@ export default function NavBar() {
       path: "/update-requests",
       label: "Requests",
       icon: Bell,
-      badge: pendingUpdateCount,
+      badge: (requestCounts?.Updates || 0) + (requestCounts?.Demise || 0),
     },
     {
       path: "/marriage-aid-requests",
       label: "Marriage Aid",
       icon: Coins,
-      badge: pendingAidCount,
+      badge: requestCounts?.Assistance || 0,
     },
   ];
 

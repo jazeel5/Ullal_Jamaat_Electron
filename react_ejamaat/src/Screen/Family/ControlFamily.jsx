@@ -36,6 +36,7 @@ export default function ControlFamily() {
     allmohalla,
     isOnline,
     setAddedNew,
+    commitHouseholdEdit,
     population,
     setAllMohalla,
     setAllFamily,
@@ -427,265 +428,11 @@ export default function ControlFamily() {
               data: { ...submissionData, _legacyExpectedUpdatedAt: userData.updatedAt ?? null },
             });
 
-            const savedRecord=savedHouseholdRecord(uploadRes,submissionData._id);
+            const savedRecord = savedHouseholdRecord(uploadRes, submissionData._id);
+            persistedOffline.current = true;
+            commitHouseholdEdit(savedRecord, true);
             window.dispatchEvent(new Event("legacy-queue-changed"));
-            persistedOffline.current=true; setOfflineSaved(true);
-            setResponse('Household saved on this desktop and queued for synchronization.');
-            if (savedRecord) {
-              const mohallaDetail = allmohalla?.mohallaData?.find(
-                (item) => item?._id == submissionData?.mohalla_id
-              );
-              const mohallaName = mohallaDetail?.mohallaName;
-              const kariyaName = mohallaDetail?.kariyaDetails?.kariyaName;
-              const kariya_id = mohallaDetail?.kariyaDetails?._id;
-
-              const FullData = {
-                ...submissionData,
-                _id: savedRecord._id,
-                mohallaDetail: [mohallaName],
-              };
-
-              const memberData = submissionData.members;
-
-              const updatedPopulation = replaceCachedHouseholdRows(population, savedRecord._id,
-                householdPopulationRows({ ...FullData, members: undefined }, memberData));
-
-              const academicEducationCounts = [];
-              const disablityCounts = [];
-              const maritalStatusCounts = [];
-              const religiousEducationCounts = [];
-              const genderAgeGroupCounts = [];
-
-              memberData.forEach((member) => {
-                updateCount(
-                  academicEducationCounts,
-                  "academicEducationLevel",
-                  member.academicEducationLevel || "Unknown"
-                );
-                updateCount(
-                  disablityCounts,
-                  "disablity",
-                  member.disablity || ""
-                );
-                updateCount(
-                  maritalStatusCounts,
-                  "maritalStatus",
-                  member.maritalStatus || "Unknown"
-                );
-                updateCount(
-                  religiousEducationCounts,
-                  "religiousEducationLevel",
-                  member.religiousEducationLevel || "Unknown"
-                );
-
-                const gender = member.gender || "Unknown";
-                const ageRange = getAgeRange(member.age || 0);
-                updateCountMultiKey(
-                  genderAgeGroupCounts,
-                  ["gender", "ageRange"],
-                  { gender, ageRange }
-                );
-              });
-
-              const newFamily = {
-                academicEducationCounts,
-                disablityCounts,
-                genderAgeGroupCounts,
-                kariyaDetail: [{ kariyaName }],
-                familyData: FullData,
-                maritalStatusCounts,
-                members: memberData,
-                mohallaDetail: [{ mohallaName }],
-                religiousEducationCounts,
-                _id: FullData?._id,
-              };
-
-              const updatedFamily = replaceCachedHouseholdRows(allfamily, savedRecord._id, [newFamily]);
-
-              const TotaldisablityCounts = combineAndGroup(
-                disablityCounts,
-                allmohalla?.disablityCounts,
-                "disablity"
-              );
-
-              const TotalGenderAgeGroupCounts = combineAndGroupMultiKey(
-                genderAgeGroupCounts,
-                allmohalla?.genderAgeGroupCounts || [],
-                ["gender", "ageRange"]
-              );
-
-              const TotalGeneralEducationCount = combineAndGroup(
-                academicEducationCounts,
-                allmohalla?.generalEducationCount,
-                "academicEducationLevel"
-              );
-
-              const TotalReligiousEducationCount = combineAndGroup(
-                religiousEducationCounts,
-                allmohalla?.religiousEducationCounts,
-                "religiousEducationLevel"
-              );
-
-              const TotalmaritalStatusCounts = combineAndGroup(
-                maritalStatusCounts,
-                allmohalla?.maritalStatusCounts,
-                "maritalStatus"
-              );
-
-              const TotalHousesCount = combineAndGroupCounts(
-                allmohalla?.HousesCount,
-                { houseOwnership: FullData?.houseOwnership },
-                "houseOwnership"
-              );
-
-              const TotalRationCardCount = combineAndGroupCounts(
-                allmohalla?.rationCardCounts,
-                { rationCard: FullData?.rationCard },
-                "rationCard"
-              );
-
-              const TotalwaterSupplyCount = combineAndGroupCounts(
-                allmohalla?.waterSupplyCounts,
-                { waterSupply: FullData?.waterSupply },
-                "waterSupply"
-              );
-
-              const TotalwashroomCount = combineAndGroupCounts(
-                allmohalla?.washroomCount,
-                { washroom: FullData?.washroom },
-                "washroom"
-              );
-
-              const TotalElectricityCount = combineAndGroupCounts(
-                allmohalla?.electricityCount,
-                { electricity: FullData?.electricity },
-                "electricity"
-              );
-
-              const TotalCount = allmohalla?.TotalCount[0] || {};
-              const updateTotalCount = {
-                familyCount: TotalCount?.familyCount || 0,
-                totalMembersCount:
-                  (TotalCount?.totalMembersCount || 0) +
-                  (memberData?.length || 0) -
-                  (submissionData?.members?.length || 0),
-              };
-
-              let AllMohalla = allmohalla?.mohallaData;
-              const selectedMohalla = AllMohalla?.find(
-                (m) => m?._id === FullData?.mohalla_id
-              );
-
-              const updatedSelectedMohalla = {
-                ...selectedMohalla,
-                HousesCount: combineAndGroupCounts(
-                  selectedMohalla?.HousesCount,
-                  { houseOwnership: FullData?.houseOwnership },
-                  "houseOwnership"
-                ),
-                disablityCounts: combineAndGroup(
-                  disablityCounts,
-                  selectedMohalla?.disablityCounts,
-                  "disablity"
-                ),
-                genderAgeGroupCounts: combineAndGroupMultiKey(
-                  genderAgeGroupCounts,
-                  selectedMohalla?.genderAgeGroupCounts,
-                  ["gender", "ageRange"]
-                ),
-                electricityCount: combineAndGroupCounts(
-                  selectedMohalla?.electricityCount,
-                  { electricity: FullData?.electricity },
-                  "electricity"
-                ),
-                familyCount: selectedMohalla?.familyCount,
-                familyDetail: replaceCachedHouseholdRows(selectedMohalla?.familyDetail, savedRecord._id, [submissionData]),
-                generalEducationCount: combineAndGroup(
-                  academicEducationCounts,
-                  selectedMohalla?.generalEducationCount,
-                  "academicEducationLevel"
-                ),
-                rationCardCounts: combineAndGroupCounts(
-                  selectedMohalla?.rationCardCounts,
-                  { rationCard: FullData?.rationCard },
-                  "rationCard"
-                ),
-                religiousEducationCounts: combineAndGroup(
-                  religiousEducationCounts,
-                  selectedMohalla?.religiousEducationCounts,
-                  "religiousEducationLevel"
-                ),
-                totalMembersCount:
-                  (selectedMohalla?.totalMembersCount || 0) +
-                  (memberData?.length || 0),
-                washroomCount: combineAndGroupCounts(
-                  selectedMohalla?.washroomCount,
-                  { washroom: FullData?.washroom },
-                  "washroom"
-                ),
-                waterSupplyCounts: combineAndGroupCounts(
-                  selectedMohalla?.waterSupplyCounts,
-                  { waterSupply: FullData?.waterSupply },
-                  "waterSupply"
-                ),
-              };
-
-              AllMohalla = AllMohalla.filter(
-                (m) => m?._id !== FullData?.mohalla_id
-              );
-              AllMohalla.push(updatedSelectedMohalla);
-
-              const updateMohalla = {
-                HousesCount: TotalHousesCount,
-                TotalCount: [updateTotalCount],
-                disablityCounts: TotaldisablityCounts,
-                genderAgeGroupCounts: TotalGenderAgeGroupCounts,
-                electricityCount: TotalElectricityCount,
-                generalEducationCount: TotalGeneralEducationCount,
-                maritalStatusCounts: TotalmaritalStatusCounts,
-                mohallaData: AllMohalla,
-                rationCardCounts: TotalRationCardCount,
-                religiousEducationCounts: TotalReligiousEducationCount,
-                washroomCount: TotalwashroomCount,
-                waterSupplyCounts: TotalwaterSupplyCount,
-              };
-
-              const updatedKariyas = allkariyas.map((item) => {
-                if (item._id === kariya_id) {
-                  const populationCount =
-                    (item?.populationCount || 0) +
-                    (memberData?.length || 0) -
-                    (submissionData?.members?.length || 0);
-                  return {
-                    ...item,
-                    populationCount: populationCount,
-                  };
-                }
-                return item;
-              });
-
-              await setPopulation(updatedPopulation);
-              await setAllFamily(updatedFamily);
-              await setAllMohalla(updateMohalla);
-
-              const requiredFiles = [
-                "Population",
-                "mohallaDetail",
-                "familyDetail",
-                "kariyaDetail",
-              ];
-              const data = [
-                updatedPopulation,
-                updateMohalla,
-                updatedFamily,
-                updatedKariyas,
-              ];
-
-              const cacheSaved=await saveToFile(requiredFiles,data);
-              if (!cacheSaved) { setError('The household is saved offline, but cached summaries could not refresh. The saved record remains queued for synchronization.'); return; }
-              setResponse("Family updated successfully!");
-              nav("/family");
-            }
+            nav("/family");
           } catch (error) {
             console.error("Error during update:", error);
             setError(persistedOffline.current ? 'The household is saved offline, but cached summaries could not refresh. The saved record remains queued for synchronization.' : error?.message || 'Could not update the household. Please retry.');
@@ -1062,18 +809,12 @@ export default function ControlFamily() {
 
             delete submissionData.member_id;
 
-            const uploadRees = await persistOnlineHousehold(submissionData);
-
-            if (uploadRees.success) {
-              setResponse("Family updated successfully!");
-              await setAddedNew(true);
-              nav("/family");
-            } else {
-              setError("Failed to update family");
-            }
+            const result = await persistOnlineHousehold(submissionData);
+            commitHouseholdEdit(result.result ?? result.user ?? submissionData);
+            nav("/family");
           } catch (error) {
             console.error("Failed to update family:", error);
-            setError(persistedOffline.current ? 'The household is saved offline, but cached summaries could not refresh. The saved record remains queued for synchronization.' : error?.message || 'Could not update the household. Please retry.');
+            setError(error?.message || 'Could not update the household. Please retry.');
           }
         } else {
           // INSERT - ONLINE

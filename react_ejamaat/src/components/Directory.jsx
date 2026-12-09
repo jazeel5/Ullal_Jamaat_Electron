@@ -116,7 +116,7 @@ export function DirectoryRecords({ label, columns, records, total = records.leng
                       </th>
                     );
                   })}
-                  <th role="columnheader" scope="col">Actions</th>
+                  <th role="columnheader" scope="col" className="directory-actions">Actions</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
@@ -128,7 +128,7 @@ export function DirectoryRecords({ label, columns, records, total = records.leng
                         <span title={item.wide ? item.value(record) : undefined}>{item.render ? item.render(record) : item.value(record) ?? "—"}</span>
                       </td>
                     ))}
-                    <td role="cell" className="directory-row-actions">{actions(record)}</td>
+                    <td role="cell" className="directory-actions">{actions(record)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -70,6 +70,8 @@ const store = new Store(); // ✅ Safe way
 const { createRequestOfflineStore } = require('./server/requestOfflineStore');
 const { createRequestOfflineService } = require('./server/requestOfflineService');
 const { patchReviewedHouseholdCache } = require('./server/reviewedHouseholdCache');
+const { createRequestActivityMonitor } = require('./server/requestActivityMonitor');
+const { createRequestActivitySocket } = require('./server/requestActivitySocket');
 const requestOfflineStore = createRequestOfflineStore({ directory: path.join(app.getPath('userData'), 'request-workflows') });
 const requestWorkflows = createRequestOfflineService({
   baseUrl: requestApiBaseUrl,
@@ -86,6 +88,32 @@ ipcMain.handle('request-workflows:request', (event,input) => workflowSender(even
 ipcMain.handle('request-workflows:status', event => workflowSender(event) ? requestWorkflows.status() : null);
 ipcMain.handle('request-workflows:sync', event => workflowSender(event) ? requestWorkflows.sync() : null);
 ipcMain.handle('request-workflows:discard', (event,id) => workflowSender(event) ? requestWorkflows.discard(id) : null);
+const sendRequestActivity = (channel, data) => {
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, data);
+};
+const requestActivityToken = () => win && !win.isDestroyed() ? store.get('token') : null;
+const requestActivity = createRequestActivityMonitor({
+  baseUrl: requestApiBaseUrl,
+  getToken: requestActivityToken,
+  publish: state => sendRequestActivity('request-activity:changed', state),
+  notify: (count, token) => {
+    if (!Notification.isSupported()) return;
+    const alert = new Notification({
+      title: 'Ullal Updates',
+      body: count === 1 ? 'A new Jamaat request is ready for review.' : `${count} new Jamaat requests are ready for review.`,
+    });
+    alert.on('click', () => {
+      if (store.get('token') !== token || !win || win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      sendRequestActivity('request-activity:open-inbox');
+    });
+    alert.show();
+  },
+});
+const requestActivitySocket = createRequestActivitySocket({ baseUrl: requestApiBaseUrl, getToken: requestActivityToken, monitor: requestActivity });
+ipcMain.handle('request-activity:status', event => workflowSender(event) ? requestActivity.getState() : null);
 
 // const isDev = require("electron-is-dev");
 const isDev = !app.isPackaged;
@@ -176,6 +204,7 @@ function createApplicationMenu() {
 
 // 🟢 App Ready
 app.whenReady().then(() => {
+  if (process.platform === 'win32') app.setAppUserModelId(require('./package.json').build.appId);
   if (process.platform === "darwin") app.dock?.setIcon(path.join(__dirname, "public", "logo_mac.png"));
   createWindow();
   createApplicationMenu();
@@ -186,7 +215,14 @@ app.whenReady().then(() => {
   retryOfflineDecisions().catch(() => {});
   const workflowRetryTimer = setInterval(() => retryOfflineDecisions().catch(() => {}), 30000);
   workflowRetryTimer.unref();
-  app.once('before-quit', () => clearInterval(workflowRetryTimer));
+  requestActivitySocket.update();
+  const activityTimer = setInterval(requestActivitySocket.update, 5000);
+  activityTimer.unref();
+  app.once('before-quit', () => {
+    clearInterval(workflowRetryTimer);
+    clearInterval(activityTimer);
+    requestActivitySocket.stop();
+  });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -353,8 +389,9 @@ ipcMain.handle("getallmember", async () => {
 
 ipcMain.handle("addorupdatefamily", async (event, userData) => {
   try {
-    let uploadedRes = await AddOrUpdateFamily(userData);
-    return uploadedRes;
+    const response = await AddOrUpdateFamily(userData);
+    // BSON ObjectIds must become strings before they cross the IPC bridge.
+    return response.success ? JSON.parse(JSON.stringify(response)) : response;
   } catch (error) {
     console.error("Error loading data:", error);
     throw error;
@@ -381,6 +418,26 @@ function writeDirectoryCache(filename, write) {
     if (cacheWrites.get(filename) === operation) cacheWrites.delete(filename);
   });
 }
+
+ipcMain.handle('cache-edited-household', async (event, edit) => {
+  const { householdId, household, family, population, mohallaId, mohallaTotals, mohallaChanges, kariyaId, kariyaChanges } = edit ?? {};
+  if (!workflowSender(event) || !store.get('token') || typeof householdId !== 'string' || !mongoose.isValidObjectId(householdId)
+      || household?._id !== householdId || family?.length !== 1 || family[0]?._id !== householdId
+      || !Array.isArray(population) || population.some(row => row?._id !== householdId)) {
+    throw new Error('A valid signed-in household edit is required.');
+  }
+  const patches = [
+    ['familyDetail', { rows: family }],
+    ['Population', { rows: population }],
+    ['mohallaDetail', { edit: { kind: 'mohalla', id: mohallaId, totals: mohallaTotals, changes: mohallaChanges, household } }],
+  ];
+  if (kariyaChanges) patches.push(['kariyaDetail', { edit: { kind: 'kariya', id: kariyaId, changes: kariyaChanges } }]);
+  const saved = await Promise.allSettled(patches.map(([name, patch]) => {
+    const filename = path.join(app.getPath('userData'), `${name}.json`);
+    return writeDirectoryCache(filename, () => patchReviewedHouseholdCache({ filename, householdId, ...patch }));
+  }));
+  if (saved.some(result => result.status === 'rejected')) throw new Error('The household directory cache could not be updated.');
+});
 
 ipcMain.handle('refresh-reviewed-household', async (event, householdId) => {
   const token = store.get('token');
@@ -469,6 +526,7 @@ ipcMain.handle("get-json", async (event, { fileName }) => {
       throw new Error(`Invalid file name requested: ${fileName}`);
     }
     const filePath = path.join(app.getPath("userData"), `${fileName}.json`);
+    await cacheWrites.get(filePath)?.catch(() => {});
     // const filePath = path.join(app.getPath("desktop"), `${fileName}.json`);
     // Check if the file exists
     if (fs.existsSync(filePath)) {
@@ -664,6 +722,7 @@ ipcMain.handle("save-file-buffer", async (event, { fileName, buffer }) => {
 // Save token
 ipcMain.handle("store-token", (event, token) => {
   store.set("token", token);
+  requestActivitySocket.update();
   return true;
 });
 
@@ -675,6 +734,7 @@ ipcMain.handle("get-token", () => {
 ipcMain.handle("clear-token", () => {
   store.delete("token");
   store.delete("cached_admin");
+  requestActivitySocket.update();
   return true;
 });
 

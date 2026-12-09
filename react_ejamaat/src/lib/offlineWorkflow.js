@@ -23,6 +23,7 @@ export const needsWorkflowReview = task => attentionStates.has(task?.state || ta
 
 export const isOutdatedHouseholdReview = task => task?.code === 'HOUSEHOLD_REVIEW_OUTDATED' ||
   /based on an older household record|household details changed after this request/i.test(task?.message || '');
+export const isDuplicateMarriageReview = task => task?.code === 'DUPLICATE_MARRIAGE_REGISTRATION';
 
 export function recordWorkflow(record, metadata, routePrefix = '') {
   const own = record?._offline;
@@ -30,7 +31,7 @@ export function recordWorkflow(record, metadata, routePrefix = '') {
   const value = task || (own && typeof own === 'object' ? own : null);
   if (!value || !pendingStates.has(value.state || value.status || 'queued')) return null;
   const state = value.state || value.status || 'queued';
-  const label = isOutdatedHouseholdReview(value) ? 'Household changed' : needsWorkflowReview(value) ? 'Sync needs attention' : 'Awaiting sync';
+  const label = isDuplicateMarriageReview(value) ? 'Duplicate registration' : isOutdatedHouseholdReview(value) ? 'Household changed' : needsWorkflowReview(value) ? 'Sync needs attention' : 'Awaiting sync';
   return { ...value, state, label };
 }
 

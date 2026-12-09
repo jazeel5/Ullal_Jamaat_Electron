@@ -95,7 +95,8 @@
     "https": "^1.0.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.14.3",
-    "os": "^0.1.2"
+    "os": "^0.1.2",
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "cross-env": "^7.0.3",
