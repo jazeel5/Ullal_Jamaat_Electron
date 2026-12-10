@@ -3,7 +3,15 @@ const { createReadStream } = require("node:fs");
 const { readFile, stat, access } = require("node:fs/promises");
 const path = require("node:path");
 const yaml = require("js-yaml");
+const { extractFile } = require("@electron/asar");
 const { build } = require("../package.json");
+
+function verifyPackagedAppIdentity(archive) {
+  const metadata = JSON.parse(extractFile(archive, "package.json"));
+  if (metadata.appUserModelId !== build.appId) {
+    throw new Error(`The Windows app in app.asar must include appUserModelId ${build.appId}.`);
+  }
+}
 
 async function verifyUpdateRelease(directory, version) {
   const metadata = yaml.load(await readFile(path.join(directory, "latest.yml"), "utf8"));
@@ -36,9 +44,13 @@ async function verifyUpdateRelease(directory, version) {
 if (require.main === module) {
   const { version } = require("../package.json");
   const tagMismatch = process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME !== `v${version}`;
+  const directory = path.resolve(__dirname, "../dist");
   const verification = tagMismatch
     ? Promise.reject(new Error(`Release tag must be v${version} to match package.json.`))
-    : verifyUpdateRelease(path.resolve(__dirname, "../dist"), version);
+    : verifyUpdateRelease(directory, version).then(filename => {
+      verifyPackagedAppIdentity(path.join(directory, "win-unpacked", "resources", "app.asar"));
+      return filename;
+    });
   verification.then((filename) => {
     console.log(`Verified update installer: ${filename}`);
   }).catch((error) => {
@@ -47,4 +59,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { verifyUpdateRelease };
+module.exports = { verifyUpdateRelease, verifyPackagedAppIdentity };

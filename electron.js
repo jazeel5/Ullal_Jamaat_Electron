@@ -204,7 +204,11 @@ function createApplicationMenu() {
 
 // 🟢 App Ready
 app.whenReady().then(() => {
-  if (process.platform === 'win32') app.setAppUserModelId(require('./package.json').build.appId);
+  if (process.platform === 'win32') {
+    const { appUserModelId, build } = require('./package.json');
+    const windowsAppId = appUserModelId ?? build?.appId;
+    if (windowsAppId) app.setAppUserModelId(windowsAppId);
+  }
   if (process.platform === "darwin") app.dock?.setIcon(path.join(__dirname, "public", "logo_mac.png"));
   createWindow();
   createApplicationMenu();

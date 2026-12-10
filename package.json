@@ -16,6 +16,9 @@
   },
   "build": {
     "appId": "com.dataqueuesystems.ejamaat",
+    "extraMetadata": {
+      "appUserModelId": "com.dataqueuesystems.ejamaat"
+    },
     "productName": "Ullal Updates",
     "files": [
       "electron.js",
@@ -99,6 +102,7 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "cross-env": "^7.0.3",
     "electron": "^36.9.5",
     "electron-builder": "^25.1.8",

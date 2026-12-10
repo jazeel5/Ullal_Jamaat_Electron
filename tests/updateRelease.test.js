@@ -1,10 +1,29 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
-const { mkdtemp, writeFile, rm } = require("node:fs/promises");
+const { mkdir, mkdtemp, writeFile, rm } = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const { verifyUpdateRelease } = require("../scripts/verify-update-release");
+const { createPackage } = require("@electron/asar");
+const { verifyUpdateRelease, verifyPackagedAppIdentity } = require("../scripts/verify-update-release");
+const { build } = require("../package.json");
+
+test("release validation checks the Windows application ID in the packaged manifest", async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "ullal-packaged-identity-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = path.join(directory, "app");
+  const archive = path.join(directory, "app.asar");
+  await mkdir(source);
+  const manifest = path.join(source, "package.json");
+  await writeFile(manifest, JSON.stringify({ name: "e-jamaat", version: "1.0.8" }));
+  await createPackage(source, archive);
+  assert.throws(() => verifyPackagedAppIdentity(archive), /appUserModelId/);
+
+  await writeFile(manifest, JSON.stringify({ name: "e-jamaat", version: "1.0.8", appUserModelId: build.appId }));
+  const fixedArchive = path.join(directory, "fixed.asar");
+  await createPackage(source, fixedArchive);
+  assert.doesNotThrow(() => verifyPackagedAppIdentity(fixedArchive));
+});
 
 test("release validation rejects a portable executable overwriting the setup artifact", async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "ejamaat-release-"));
