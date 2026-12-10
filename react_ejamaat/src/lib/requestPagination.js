@@ -19,7 +19,7 @@ export function paginateItems(items, requestedPage = 1, requestedSize = 10) {
 
 export function requestSearchValues(record) {
   const values = ['houseOwnerName', 'applicantName', 'memberName', 'spouseName', 'deceasedName', 'doorNumber', 'form_no', 'contactMobile', 'mobileNumber'];
-  return [...values.map(key => record?.[key]), record?.mohalla_id?.mohallaName, record?.kariya_id?.kariyaName].map(normalizeSearch);
+  return [...values.map(key => record?.[key]), record?.mohalla_id?.mohallaName, record?.kariya_id?.kariyaName, record?.user_id?.form_no].map(normalizeSearch);
 }
 
 export function matchesRequestSearch(record, query = '') {

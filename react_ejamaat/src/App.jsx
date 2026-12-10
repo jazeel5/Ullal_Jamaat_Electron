@@ -59,6 +59,13 @@ function AppContent() {
 
   useEffect(() => { main.current?.scrollTo(0, 0); }, [pathname]);
 
+  // A success message clears itself; failures stay until dismissed.
+  useEffect(() => {
+    if (!syncFeedback?.success) return undefined;
+    const timer = setTimeout(() => setSyncFeedback(null), 4000);
+    return () => clearTimeout(timer);
+  }, [syncFeedback, setSyncFeedback]);
+
   // Loading Screen
   if (loading) {
     return (
@@ -100,7 +107,7 @@ function AppContent() {
 
       {/* Toast Notification */}
       {feedback && (
-        <div className="fixed bottom-4 left-4 right-4 z-50 sm:left-auto animate-in slide-in-from-bottom-5">
+        <div className="fixed top-20 left-4 right-4 z-50 sm:left-auto animate-in slide-in-from-top-5">
           <div
             role="status"
             className={`flex items-center gap-3 rounded-lg border p-4 shadow-lg backdrop-blur-sm transition-all ${

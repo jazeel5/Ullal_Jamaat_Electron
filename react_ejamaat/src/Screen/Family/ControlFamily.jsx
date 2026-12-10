@@ -29,6 +29,10 @@ import {
   Home,
 } from "lucide-react";
 
+// Same choices as the mobile app.
+const RELATION_TYPES = ['Self','Son Of (S/O)','Wife Of (W/O)','Daughter Of (D/O)','Husband Of (H/O)','Care Taker','Other'];
+const RequiredMark = () => <span aria-hidden="true" className="ml-0.5 text-destructive">*</span>;
+
 export default function ControlFamily() {
   const {
     allkariyas,
@@ -343,7 +347,7 @@ export default function ControlFamily() {
     setError(issue.message); setStep(issue.step);
     if (issue.memberIndex != null) {
       setMemberPage(issue.memberIndex);
-      setMemberSection(['annualIncome','occupation','religiousPrinciple'].includes(issue.field) ? 1 : 0);
+      setMemberSection(['sayyedOrMalabari','annualIncome','occupation','religiousPrinciple'].includes(issue.field) ? 1 : ['voterId','voterListName','aadhaarCard'].includes(issue.field) ? 2 : 0);
     }
   };
   const persistOnlineHousehold = async data => {
@@ -995,7 +999,7 @@ export default function ControlFamily() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {/* Kariya Name - DISABLED WHEN EDITING */}
               <div className="space-y-2">
-                <Label htmlFor="kariya_id">Kariya Name</Label>
+                <Label htmlFor="kariya_id">Kariya Name<RequiredMark /></Label>
                 <Select
                   value={userData.kariya_id || ""}
                   onValueChange={handleChangeKariya}
@@ -1021,7 +1025,7 @@ export default function ControlFamily() {
 
               {/* Mohalla Name - DISABLED WHEN EDITING */}
               <div className="space-y-2">
-                <Label htmlFor="mohalla_id">Mohalla Name</Label>
+                <Label htmlFor="mohalla_id">Mohalla Name<RequiredMark /></Label>
                 <Select
                   value={userData.mohalla_id || ""}
                   onValueChange={handleChangeMohalla}
@@ -1058,7 +1062,7 @@ export default function ControlFamily() {
 
               {/* Door Number */}
               <div className="space-y-2">
-                <Label htmlFor="doorNumber">Door Number</Label>
+                <Label htmlFor="doorNumber">Door Number<RequiredMark /></Label>
                 <Input
                   id="doorNumber"
                   name="doorNumber"
@@ -1069,7 +1073,7 @@ export default function ControlFamily() {
 
               {/* House Owner Name */}
               <div className="space-y-2">
-                <Label htmlFor="houseOwnerName">House Owner Name</Label>
+                <Label htmlFor="houseOwnerName">House Owner Name<RequiredMark /></Label>
                 <Input
                   id="houseOwnerName"
                   name="houseOwnerName"
@@ -1078,9 +1082,30 @@ export default function ControlFamily() {
                 />
               </div>
 
+              {/* Relation Type */}
+              <div className="space-y-2">
+                <Label htmlFor="relationType">Relation Type<RequiredMark /></Label>
+                <Select
+                  value={userData.relationType || ""}
+                  onValueChange={(value) =>
+                    setUserData({ ...userData, relationType: value })
+                  }
+                >
+                  <SelectTrigger id="relationType">
+                    <SelectValue placeholder="Select Relation Type" />
+                  </SelectTrigger>
+                  <SelectContent className="w-[var(--radix-select-trigger-width)]">
+                    {/* Imported records can hold other values; keep them visible. */}
+                    {[...new Set([...RELATION_TYPES, userData.relationType].filter(Boolean))].map((type) => (
+                      <SelectItem key={type} value={type}>{type}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
               {/* Father/Husband Name */}
               <div className="space-y-2">
-                <Label htmlFor="fatherOrHusbandName">Father/Husband Name</Label>
+                <Label htmlFor="fatherOrHusbandName">Father/Husband Name<RequiredMark /></Label>
                 <Input
                   id="fatherOrHusbandName"
                   name="fatherOrHusbandName"
@@ -1091,7 +1116,7 @@ export default function ControlFamily() {
 
               {/* House Address */}
               <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="houseAddress">House Address</Label>
+                <Label htmlFor="houseAddress">House Address<RequiredMark /></Label>
                 <Input
                   id="houseAddress"
                   name="houseAddress"
@@ -1102,7 +1127,7 @@ export default function ControlFamily() {
 
               {/* Mobile Number */}
               <div className="space-y-2">
-                <Label htmlFor="mobileNumber">Mobile Number</Label>
+                <Label htmlFor="mobileNumber">Mobile Number<RequiredMark /></Label>
                 <Input
                   id="mobileNumber"
                   name="mobileNumber"
@@ -1120,7 +1145,7 @@ export default function ControlFamily() {
 
               {/* House Ownership */}
               <div className="space-y-2">
-                <Label htmlFor="houseOwnership">House Ownership</Label>
+                <Label htmlFor="houseOwnership">House Ownership<RequiredMark /></Label>
                 <Select
                   value={userData.houseOwnership}
                   onValueChange={(value) =>
@@ -1178,7 +1203,7 @@ export default function ControlFamily() {
 
               {/* Ration Card */}
               <div className="space-y-2">
-                <Label htmlFor="rationCard">Ration Card</Label>
+                <Label htmlFor="rationCard">Ration Card<RequiredMark /></Label>
                 <Select
                   value={userData.rationCard || ""}
                   onValueChange={(value) =>
@@ -1317,7 +1342,7 @@ export default function ControlFamily() {
                     {memberSection === 0 && <>
                     {/* Full Name */}
                     <div className="space-y-2">
-                      <Label htmlFor={`fullName_${index}`}>Full Name</Label>
+                      <Label htmlFor={`fullName_${index}`}>Full Name<RequiredMark /></Label>
                       <Input
                         id={`fullName_${index}`}
                         name="fullName"
@@ -1328,7 +1353,7 @@ export default function ControlFamily() {
 
                     {/* Gender */}
                     <div className="space-y-2">
-                      <Label htmlFor={`gender_${index}`}>Gender</Label>
+                      <Label htmlFor={`gender_${index}`}>Gender<RequiredMark /></Label>
                       <Select
                         value={member.gender || ""}
                         onValueChange={(value) => {
@@ -1350,7 +1375,7 @@ export default function ControlFamily() {
                     {/* Relation to Owner */}
                     <div className="space-y-2">
                       <Label htmlFor={`relationToOwner_${index}`}>
-                        Relation to Owner
+                        Relation to Owner<RequiredMark />
                       </Label>
                       <Select
                         value={member.relationToOwner || ""}
@@ -1408,6 +1433,7 @@ export default function ControlFamily() {
                         id={`dateOfBirth_${index}`}
                         name="dateOfBirth"
                         type="date"
+                        min="1900-01-01"
                         max={new Date().toLocaleDateString('en-CA')}
                         value={member.dateOfBirth ? String(member.dateOfBirth).slice(0,10) : ''}
                         onChange={(e) => handleMemberChange(index, e)}
@@ -1540,7 +1566,7 @@ export default function ControlFamily() {
                     {/* Sayyed or Malabari */}
                     <div className="space-y-2">
                       <Label htmlFor={`sayyedOrMalabari_${index}`}>
-                        Sayyed or Malabari
+                        Sayyed or Malabari<RequiredMark />
                       </Label>
                       <Select
                         value={member.sayyedOrMalabari || ""}
@@ -1607,7 +1633,7 @@ export default function ControlFamily() {
                     {memberSection === 2 && <>
                     {/* Voter ID */}
                     <div className="space-y-2">
-                      <Label htmlFor={`voterId_${index}`}>Voter ID</Label>
+                      <Label htmlFor={`voterId_${index}`}>Voter ID<RequiredMark /></Label>
                       <Select
                         value={member.voterId || ""}
                         onValueChange={(value) => {
@@ -1629,7 +1655,7 @@ export default function ControlFamily() {
                     {/* Voter List Name */}
                     <div className="space-y-2">
                       <Label htmlFor={`voterListName_${index}`}>
-                        Voter List Name
+                        Voter List Name<RequiredMark />
                       </Label>
                       <Select
                         value={member.voterListName || ""}
@@ -1652,7 +1678,7 @@ export default function ControlFamily() {
                     {/* Aadhaar Card */}
                     <div className="space-y-2">
                       <Label htmlFor={`aadhaarCard_${index}`}>
-                        Aadhaar Card
+                        Aadhaar Card<RequiredMark />
                       </Label>
                       <Select
                         value={member.aadhaarCard || ""}
@@ -1748,7 +1774,7 @@ export default function ControlFamily() {
           </CardContent>
         </Card>}
 
-        {step === 2 && <Card><CardHeader><CardTitle>Review household details</CardTitle><p className="text-sm text-muted-foreground">Check the record before {family_id ? 'saving your changes' : 'registering this household'}.</p></CardHeader><CardContent className="space-y-6"><section className="rounded-xl border bg-muted/20 p-4"><div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-semibold">Household</h2><Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setStep(0)}>Edit household</Button></div><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{[['Head name',userData.houseOwnerName],['Door number',userData.doorNumber],['Form number',userData.form_no],['Mobile number',userData.mobileNumber],['Address',userData.houseAddress],['Ownership',userData.houseOwnership],['Ration category',userData.rationCard],['Years of residence',userData.totalYearsOfResidence]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value === 0 ? '0' : value || 'Not provided'}</dd></div>)}</dl></section><section className="overflow-hidden rounded-xl border"><div className="flex items-center justify-between border-b p-4"><h2 className="text-sm font-semibold">Members ({userData.members.length})</h2><Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setStep(1)}>Edit members</Button></div><div className="divide-y">{userData.members.slice((reviewPage-1)*5,reviewPage*5).map((member,index) => <div key={member._id || index} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">{member.fullName}</p><p className="mt-1 text-xs text-muted-foreground">{member.relationToOwner} · {member.gender}{member.dateOfBirth ? ` · ${String(member.dateOfBirth).slice(0,10)}` : ''}</p><p className="mt-1 text-xs text-muted-foreground">{member.aadhaarCardDoc ? 'Aadhaar document attached' : 'No Aadhaar document attached'}</p></div><Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => { setStep(1); setMemberPage((reviewPage-1)*5+index); setMemberSection(0); }}>Edit</Button></div>)}</div>{userData.members.length > 5 && <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4"><p className="text-xs text-muted-foreground">Page {reviewPage} of {Math.ceil(userData.members.length/5)}</p><div className="flex gap-2"><Button type="button" variant="outline" size="sm" disabled={reviewPage <= 1} onClick={() => setReviewPage(value => value - 1)}>Previous</Button><Button type="button" variant="outline" size="sm" disabled={reviewPage >= Math.ceil(userData.members.length/5)} onClick={() => setReviewPage(value => value + 1)}>Next</Button></div></div>}</section><p className="text-xs text-muted-foreground">{isOnline ? 'Changes are saved to the connected household database.' : 'This household will be saved on this desktop and queued for synchronization.'}</p></CardContent></Card>}
+        {step === 2 && <Card><CardHeader><CardTitle>Review household details</CardTitle><p className="text-sm text-muted-foreground">Check the record before {family_id ? 'saving your changes' : 'registering this household'}.</p></CardHeader><CardContent className="space-y-6"><section className="rounded-xl border bg-muted/20 p-4"><div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-semibold">Household</h2><Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setStep(0)}>Edit household</Button></div><dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{[['Head name',userData.houseOwnerName],['Relation type',userData.relationType],['Father/Husband name',userData.fatherOrHusbandName],['Door number',userData.doorNumber],['Form number',userData.form_no],['Mobile number',userData.mobileNumber],['Address',userData.houseAddress],['Ownership',userData.houseOwnership],['Ration category',userData.rationCard],['Years of residence',userData.totalYearsOfResidence]].map(([label,value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value === 0 ? '0' : value || 'Not provided'}</dd></div>)}</dl></section><section className="overflow-hidden rounded-xl border"><div className="flex items-center justify-between border-b p-4"><h2 className="text-sm font-semibold">Members ({userData.members.length})</h2><Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setStep(1)}>Edit members</Button></div><div className="divide-y">{userData.members.slice((reviewPage-1)*5,reviewPage*5).map((member,index) => <div key={member._id || index} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-sm font-semibold">{member.fullName}</p><p className="mt-1 text-xs text-muted-foreground">{member.relationToOwner} · {member.gender}{member.dateOfBirth ? ` · ${String(member.dateOfBirth).slice(0,10)}` : ''}</p><p className="mt-1 text-xs text-muted-foreground">{member.aadhaarCardDoc ? 'Aadhaar document attached' : 'No Aadhaar document attached'}</p></div><Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => { setStep(1); setMemberPage((reviewPage-1)*5+index); setMemberSection(0); }}>Edit</Button></div>)}</div>{userData.members.length > 5 && <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4"><p className="text-xs text-muted-foreground">Page {reviewPage} of {Math.ceil(userData.members.length/5)}</p><div className="flex gap-2"><Button type="button" variant="outline" size="sm" disabled={reviewPage <= 1} onClick={() => setReviewPage(value => value - 1)}>Previous</Button><Button type="button" variant="outline" size="sm" disabled={reviewPage >= Math.ceil(userData.members.length/5)} onClick={() => setReviewPage(value => value + 1)}>Next</Button></div></div>}</section><p className="text-xs text-muted-foreground">{isOnline ? 'Changes are saved to the connected household database.' : 'This household will be saved on this desktop and queued for synchronization.'}</p></CardContent></Card>}
 
         {/* Alerts */}
         {response && (
@@ -1760,17 +1786,17 @@ export default function ControlFamily() {
           </Alert>
         )}
 
-        {error && (
-          <Alert className="border-destructive bg-destructive/5">
-            <AlertCircle className="h-4 w-4 text-destructive" />
-            <AlertDescription className="text-destructive">
-              {error}
-            </AlertDescription>
-          </Alert>
-        )}
-
         </fieldset>
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/95 p-4 shadow-sm backdrop-blur">
+          {/* Inside the sticky bar so a failed save is never off-screen. */}
+          {error && (
+            <Alert className="w-full border-destructive bg-destructive/5">
+              <AlertCircle className="h-4 w-4 text-destructive" />
+              <AlertDescription className="text-destructive">
+                {error}
+              </AlertDescription>
+            </Alert>
+          )}
           <p className="text-xs text-muted-foreground">Step {step+1} of 3</p><div className="flex flex-wrap gap-2 sm:gap-3"><Button type="button" variant="outline" disabled={loading} onClick={() => !offlineSaved && step > 0 ? (setStep(value => value - 1),setError('')) : nav('/family')}>{offlineSaved ? 'Back to households' : step > 0 ? 'Back' : 'Cancel'}</Button><Button type="submit" disabled={loading} className="min-w-36">{loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving…</> : offlineSaved ? 'Back to households' : step < 2 ? 'Continue' : family_id ? 'Save changes' : 'Register household'}</Button></div>
         </div>
       </form>

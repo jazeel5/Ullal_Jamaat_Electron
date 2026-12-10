@@ -19,6 +19,12 @@ export function validateHouseholdDraft(draft, {step = 'all', today = localDay()}
       if (!clean(draft[field])) return fail(`Enter the ${label}.`,field);
     }
     if (!/^\d{10}$/.test(clean(draft.mobileNumber))) return fail('Enter a valid 10-digit mobile number.','mobileNumber');
+    // Saved households may predate these fields, so only new ones must fill them.
+    if (!draft._id) {
+      for (const [field,message] of [['relationType','Choose the relation type.'],['fatherOrHusbandName','Enter the father or husband name.'],['houseOwnership','Choose the house ownership.'],['rationCard','Choose the ration card type.']]) {
+        if (!clean(draft[field])) return fail(message,field);
+      }
+    }
     if (clean(draft.totalYearsOfResidence) && (!Number.isFinite(Number(draft.totalYearsOfResidence)) || Number(draft.totalYearsOfResidence) < 0)) return fail('Years of residence must be a valid non-negative number.','totalYearsOfResidence');
   }
   if (step === 'all' || step === 1) {
@@ -27,9 +33,14 @@ export function validateHouseholdDraft(draft, {step = 'all', today = localDay()}
       if (!clean(member?.fullName)) return fail(`Enter the name for member ${index+1}.`,'fullName',index);
       if (!['Male','Female'].includes(member.gender)) return fail(`Choose Male or Female for member ${index+1}.`,'gender',index);
       if (!clean(member.relationToOwner)) return fail(`Choose the relation for member ${index+1}.`,'relationToOwner',index);
+      if (!member._id) {
+        for (const [field,label] of [['sayyedOrMalabari','Sayyed or Malabari (Education & work)'],['voterId','Voter ID (Documents & needs)'],['voterListName','Voter List Name (Documents & needs)'],['aadhaarCard','Aadhaar Card (Documents & needs)']]) {
+          if (!clean(member[field])) return fail(`Choose ${label} for member ${index+1}.`,field,index);
+        }
+      }
       if (clean(member.dateOfBirth)) {
         const key=clean(member.dateOfBirth).slice(0,10), date=new Date(`${key}T00:00:00Z`);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0,10)!==key || key>today) return fail(`Choose a valid birth date for member ${index+1}.`,'dateOfBirth',index);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0,10)!==key || key<'1900-01-01' || key>today) return fail(`Choose a valid birth date for member ${index+1}.`,'dateOfBirth',index);
       }
       if (clean(member.annualIncome) && (!Number.isFinite(Number(member.annualIncome)) || Number(member.annualIncome)<0)) return fail(`Enter a valid non-negative annual income for member ${index+1}.`,'annualIncome',index);
     }
@@ -84,6 +95,10 @@ export async function saveHouseholdCacheFiles(invoke, fileNames, records) {
 }
 export function prepareHouseholdSubmission(draft) {
   const result=cloneHouseholdDraft(draft);
+  // The server rejects a blank choice, but accepts one that is left out.
+  for (const field of ['waterSupply','electricity','washroom']) {
+    if (result[field] === '') delete result[field];
+  }
   for (const field of ['houseOwnerName','doorNumber','houseAddress','mobileNumber','fatherOrHusbandName']) {
     if (typeof result[field] === 'string') result[field]=result[field].trim();
   }
@@ -108,5 +123,5 @@ export function cachedHouseholdMemberId(member, index) {
   return Array.isArray(member._id) ? member._id[index] : member._id;
 }
 export function emptyHouseholdDraft() {
-  return {form_no:'',kariya_id:'',mohalla_id:'',doorNumber:'',houseOwnerName:'',fatherOrHusbandName:'',houseAddress:'',mobileNumber:'',houseOwnership:'',agreementExpDate:'',totalYearsOfResidence:'',rationCard:'',waterSupply:'',electricity:'',washroom:'',rationCardDoc:'',members:[emptyHouseholdMember('Family Head')]};
+  return {form_no:'',kariya_id:'',mohalla_id:'',doorNumber:'',houseOwnerName:'',relationType:'',fatherOrHusbandName:'',houseAddress:'',mobileNumber:'',houseOwnership:'',agreementExpDate:'',totalYearsOfResidence:'',rationCard:'',waterSupply:'',electricity:'',washroom:'',rationCardDoc:'',members:[emptyHouseholdMember('Family Head')]};
 }

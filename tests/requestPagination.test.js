@@ -21,5 +21,6 @@ test('search finds household, bride, groom and form identifiers without serializ
   const row = {houseOwnerName:'Test Family',memberName:'Test Bride',spouseName:'Test Groom',doorNumber:'A-20',form_no:'QA-100',applicantAadhaarDoc:'private-document'};
   for (const query of [' family ', 'bride', 'GROOM', 'a-20', 'qa-100']) assert.equal(matchesRequestSearch(row, query), true);
   assert.equal(matchesRequestSearch(row,'private-document'),false);
+  assert.equal(matchesRequestSearch({user_id:{form_no:'TST002'}},'tst002'),true);
   assert.equal(matchesRequestSearch(null,'test'),false);
 });

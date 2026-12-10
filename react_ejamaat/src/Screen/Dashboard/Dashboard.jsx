@@ -71,9 +71,9 @@ const AGE_RANGES = [
 
 const MARITAL_STATUS_OPTIONS = ["Married", "Unmarried", "Widow", "Widower"];
 const HOUSE_TYPES = ["Rented", "Owned", "Leased", "Free Stay", "Family Property"];
-const RATION_CARD_TYPES = ["APL", "BPL", "Rejected", "Applied", "Not-available"];
+const RATION_CARD_TYPES = ["APL", "BPL", "Yes", "No", "Applied", "Rejected"];
 const WASHROOM_TYPES = ["Yes", "No", "Private", "Shared", "Public"];
-const WATER_SUPPLY_TYPES = ["Own well", "Pipe line", "Public well", "Borewell", "Public line"];
+const WATER_SUPPLY_TYPES = ["Own Well", "Pipeline", "Public Well", "Borewell", "Public Pipeline"];
 
 // ============ Helper Functions ============
 
@@ -319,7 +319,7 @@ const renderGenderChart = (data, chartType, height = 350) => {
           <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.08} />
           <XAxis dataKey={dataKey} tick={{ fontSize: 12, fill: "currentColor", opacity: 0.7 }} />
           <YAxis tick={{ fontSize: 12, fill: "currentColor", opacity: 0.7 }} />
-          <Tooltip content={<CustomTooltip />} />
+          <Tooltip content={<CustomTooltip />} cursor={{ fill: "currentColor", fillOpacity: 0.06 }} />
           <Legend verticalAlign="top" height={36} wrapperStyle={{ paddingBottom: "10px" }} />
           <Line
             type="monotone"
@@ -353,7 +353,7 @@ const renderGenderChart = (data, chartType, height = 350) => {
           <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.08} />
           <XAxis dataKey={dataKey} tick={{ fontSize: 12, fill: "currentColor", opacity: 0.7 }} />
           <YAxis tick={{ fontSize: 12, fill: "currentColor", opacity: 0.7 }} />
-          <Tooltip content={<CustomTooltip />} />
+          <Tooltip content={<CustomTooltip />} cursor={{ fill: "currentColor", fillOpacity: 0.06 }} />
           <Legend verticalAlign="top" height={36} wrapperStyle={{ paddingBottom: "10px" }} />
           <Area
             type="monotone"
@@ -387,7 +387,7 @@ const renderGenderChart = (data, chartType, height = 350) => {
           <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.08} />
           <XAxis dataKey={dataKey} tick={{ fontSize: 12, fill: "currentColor", opacity: 0.7 }} />
           <YAxis tick={{ fontSize: 12, fill: "currentColor", opacity: 0.7 }} />
-          <Tooltip content={<CustomTooltip />} />
+          <Tooltip content={<CustomTooltip />} cursor={{ fill: "currentColor", fillOpacity: 0.06 }} />
           <Legend verticalAlign="top" height={36} wrapperStyle={{ paddingBottom: "10px" }} />
           <Bar dataKey="Male" fill="url(#maleBarGrad)" radius={[8, 8, 0, 0]} maxBarSize={50} />
           <Bar dataKey="Female" fill="url(#femaleBarGrad)" radius={[8, 8, 0, 0]} maxBarSize={50} />
@@ -431,7 +431,7 @@ const renderEducationChart = (data, chartType, height = 350, gradientId = "genEd
               tick={{ fontSize: 11, fill: "currentColor", opacity: 0.8 }}
             />
             <YAxis tick={{ fontSize: 12, fill: "currentColor", opacity: 0.7 }} />
-            <Tooltip content={<CustomTooltip />} />
+            <Tooltip content={<CustomTooltip />} cursor={{ fill: "currentColor", fillOpacity: 0.06 }} />
             <Line
               type="monotone"
               dataKey="value"
@@ -469,7 +469,7 @@ const renderEducationChart = (data, chartType, height = 350, gradientId = "genEd
                 />
               ))}
             </Pie>
-            <Tooltip content={<CustomTooltip />} />
+            <Tooltip content={<CustomTooltip />} cursor={{ fill: "currentColor", fillOpacity: 0.06 }} />
           </PieChartRecharts>
         </ResponsiveContainer>
       );
@@ -493,7 +493,7 @@ const renderEducationChart = (data, chartType, height = 350, gradientId = "genEd
               tick={{ fontSize: 11, fill: "currentColor", opacity: 0.8 }}
             />
             <YAxis tick={{ fontSize: 12, fill: "currentColor", opacity: 0.7 }} />
-            <Tooltip content={<CustomTooltip />} />
+            <Tooltip content={<CustomTooltip />} cursor={{ fill: "currentColor", fillOpacity: 0.06 }} />
             <Bar
               dataKey="value"
               name="Count"
@@ -1130,6 +1130,18 @@ export default function Dashboard() {
                             </td>
                           </tr>
                         ))}
+                        {(() => {
+                          const listed = allStats?.genderAgeBreakdown?.reduce((sum, row) => sum + (row.Male || 0) + (row.Female || 0), 0) || 0;
+                          const missing = (allStats?.totalPopulation || 0) - listed;
+                          return missing > 0 && (
+                            <tr className="border-b text-muted-foreground">
+                              <td className="py-2 px-2 font-medium">Age not recorded</td>
+                              <td className="text-right py-2 px-2">–</td>
+                              <td className="text-right py-2 px-2">–</td>
+                              <td className="text-right py-2 px-2">{missing}</td>
+                            </tr>
+                          );
+                        })()}
                         <tr className="bg-muted/50 font-semibold text-sm">
                           <td className="py-2 px-2">Total</td>
                           <td className="text-right py-2 px-2 text-green-600">

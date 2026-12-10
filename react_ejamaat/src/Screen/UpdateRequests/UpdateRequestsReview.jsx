@@ -515,7 +515,9 @@ export default function UpdateRequestsReview() {
   // Render individual field value with image preview
   const renderFieldValue = (field, val, isEditable = false, onChange = null) => {
     isEditable = isEditable && canReview;
-    if (val === null || val === undefined || val === "") {
+    const blank = val === null || val === undefined || val === "";
+    // An editable value keeps its input when cleared, so it can be retyped.
+    if (blank && !(isEditable && onChange)) {
       return <span className="text-muted-foreground italic text-xs">N/A / Blank</span>;
     }
 
@@ -582,7 +584,8 @@ export default function UpdateRequestsReview() {
           <Input
             type="text"
             className="h-9 text-sm font-semibold border-emerald-300 dark:border-emerald-700 bg-background"
-            value={val}
+            value={val ?? ''}
+            placeholder="N/A / Blank"
             onChange={(e) => onChange(e.target.value)}
           />
           <span className="text-[10px] text-primary flex items-center gap-1 font-medium">

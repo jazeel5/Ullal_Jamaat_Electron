@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const helpers=()=>import('../react_ejamaat/src/lib/clientHouseholdForm.js');
-const valid=()=>({kariya_id:'kariya',mohalla_id:'mohalla',doorNumber:'QA-20',houseOwnerName:'Test household',houseAddress:'Test address',mobileNumber:'7000000000',totalYearsOfResidence:0,members:[{_id:'member-a',fullName:'Test member',gender:'Female',relationToOwner:'Family Head',dateOfBirth:'2000-01-01',annualIncome:0}]});
+const valid=()=>({_id:'household',kariya_id:'kariya',mohalla_id:'mohalla',doorNumber:'QA-20',houseOwnerName:'Test household',houseAddress:'Test address',mobileNumber:'7000000000',totalYearsOfResidence:0,members:[{_id:'member-a',fullName:'Test member',gender:'Female',relationToOwner:'Family Head',dateOfBirth:'2000-01-01',annualIncome:0}]});
 test('household wizard validates the current section without blocking optional legacy details',async()=>{
   const {validateHouseholdDraft}=await helpers();
   assert.equal(validateHouseholdDraft(valid()),null);
@@ -18,6 +18,8 @@ test('member validation returns the exact member page for invalid data',async()=
   assert.equal(validateHouseholdDraft(draft,{today:'2026-11-16'}).field,'dateOfBirth');
   draft.members[1].dateOfBirth='2026-11-17';
   assert.equal(validateHouseholdDraft(draft,{today:'2026-11-16'}).field,'dateOfBirth');
+  draft.members[1].dateOfBirth='1000-01-01';
+  assert.equal(validateHouseholdDraft(draft).field,'dateOfBirth');
   draft.members[1].dateOfBirth='2000-01-01'; draft.members[1].annualIncome='NaN';
   assert.equal(validateHouseholdDraft(draft).field,'annualIncome');
 });
@@ -88,4 +90,18 @@ test('new households and missing optional edit values use independent blank defa
   const first=emptyHouseholdDraft(),second=emptyHouseholdDraft();
   first.members[0].fullName='Changed';
   assert.equal(second.members[0].fullName,''); assert.equal(second.members[0].relationToOwner,'Family Head'); assert.equal(second.rationCardDoc,'');
+});
+test('a new household must fill every field the server requires, on the tab that holds it',async()=>{
+  const {validateHouseholdDraft,prepareHouseholdSubmission}=await helpers();
+  const draft=valid(); delete draft._id; delete draft.members[0]._id;
+  Object.assign(draft,{relationType:'',fatherOrHusbandName:'Parent',houseOwnership:'Owned',rationCard:'APL',waterSupply:'',electricity:'Yes'});
+  assert.equal(validateHouseholdDraft(draft).field,'relationType');
+  draft.relationType='Self';
+  assert.equal(validateHouseholdDraft(draft).field,'sayyedOrMalabari');
+  Object.assign(draft.members[0],{sayyedOrMalabari:'Malabari',voterId:'No',voterListName:'No'});
+  assert.equal(validateHouseholdDraft(draft).field,'aadhaarCard');
+  draft.members[0].aadhaarCard='Yes';
+  assert.equal(validateHouseholdDraft(draft),null);
+  const payload=prepareHouseholdSubmission(draft);
+  assert.equal('waterSupply' in payload,false); assert.equal(payload.electricity,'Yes');
 });

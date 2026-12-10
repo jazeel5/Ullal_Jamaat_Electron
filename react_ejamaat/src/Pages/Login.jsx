@@ -36,8 +36,8 @@ export default function Login() {
     const newError = {};
     if (!data?.contact) {
       newError.contact = "Contact number is required.";
-    } else if (data?.contact?.length < 10) {
-      newError.contact = "Contact number must be at least 10 digits.";
+    } else if (!/^\d{10,}$/.test(data.contact.trim())) {
+      newError.contact = "Contact number must be at least 10 digits, numbers only.";
     }
     if (!data?.password) {
       newError.password = "Password is required.";
